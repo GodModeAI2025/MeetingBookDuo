@@ -1912,6 +1912,24 @@ extension EditorUITests {
         let review=app.textViews.matching(NSPredicate(format:"value BEGINSWITH '9:00 AM'")).firstMatch
         XCTAssertTrue(review.waitForExistence(timeout:10),"The appointment is on the page")
     }
+    @MainActor func testPagesFromTheCalendarStandFirstAndStartFilled() {
+        XCUIDevice.shared.orientation = .portrait
+        let app=XCUIApplication()
+        app.launchArguments=["-AppleLanguages","(en)","-AppleLocale","en_US","-startup","last"]
+        app.launchEnvironment=["MEETINGBOOK_TEST_LIBRARY":UUID().uuidString,"MEETINGBOOK_SOURCES_FIXTURE":"allowed"]
+        app.launch();openBookIfNeeded(app)
+        createNote(app,title:"Calendar "+UUID().uuidString)
+        openEditorPageMenu(app,"editor.pageActions");app.buttons["Insert page"].tap()
+        // No search: the day plan from the calendar is on the first screen of the chooser.
+        let card=app.buttons["template.calendar.planner.day_1"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),"The calendar pages stand first");card.tap()
+        let toggle=app.switches["template.fillEvents"].firstMatch
+        for _ in 0..<8 where !toggle.waitForExistence(timeout:2) || !toggle.isHittable { app.swipeUp() }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == '1'"),object:toggle)],timeout:5),.completed,"Already on")
+        let use=app.buttons["Use template"];for _ in 0..<8 where !use.waitForExistence(timeout:2) { app.swipeDown() }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:use)],timeout:20),.completed)
+        use.tap();XCTAssertTrue(app.buttons["editor.mode"].waitForExistence(timeout:15))
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format:"value BEGINSWITH '9:00 AM'")).firstMatch.waitForExistence(timeout:10),"The appointment is on the page")
+    }
     @MainActor func testARefusedCalendarTurnsTheSwitchBackOff() {
         let (app,toggle)=dayPlanWithAppointments("denied")
         XCTAssertTrue(app.descendants(matching:.any)["template.fillRefused"].waitForExistence(timeout:10),"The page says why")

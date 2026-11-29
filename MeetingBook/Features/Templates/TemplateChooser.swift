@@ -45,16 +45,36 @@ struct TemplateChooser: View {
         let marked=Set(marked(favorites)),others=choices.filter{$0.id != bookPaper}
         return choices.filter{$0.id == bookPaper}+others.filter{marked.contains($0.id)}+others.filter{!marked.contains($0.id)}
     }
+    var calendarChoices: [TemplateChoice] {
+        guard let catalog else { return [] }
+        let language=Self.language()
+        return TemplateCatalog.fillablePlanners.compactMap { id in catalog.entries.first{$0.id==id}.map { TemplateChoice(id:id,title:$0.title(locale:language),category:$0.category) } }
+    }
+    @ViewBuilder private func detail(_ choice: TemplateChoice,fill: Bool) -> some View {
+        if let catalog { TemplateDetail(store:store,catalog:catalog,choice:choice,fillFromCalendar:fill) { plan,defaults in
+            try await insert(plan,defaults)
+            recents=([choice.id]+recents.split(separator:"|").map(String.init).filter{$0 != choice.id}).prefix(20).joined(separator:"|")
+            dismiss()
+        } }
+    }
     var body: some View {
         NavigationStack {
             ScrollView {
+                // The planners that fill themselves from the calendar stand first, so pages with the reader's appointments need no search through the catalogue.
+                if category == "all",query.isEmpty,!calendarChoices.isEmpty {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text("Pages from your calendar").font(.headline)
+                        Text("Filled with your appointments and due reminders when you add them.").font(.caption).foregroundStyle(.secondary)
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 300 : 155),spacing:20)],spacing:24) {
+                            ForEach(calendarChoices) { choice in
+                                NavigationLink { detail(choice,fill:true) } label: { TemplateCard(catalog:catalog,choice:choice,selected:false,language:Self.language()) }.buttonStyle(.plain).accessibilityIdentifier("template.calendar."+choice.id)
+                            }
+                        }
+                    }.padding([.horizontal,.top])
+                }
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 300 : 155),spacing:20)],spacing:24) {
                     ForEach(choices) { choice in
-                        NavigationLink { if let catalog { TemplateDetail(store:store,catalog:catalog,choice:choice) { plan,defaults in
-                            try await insert(plan,defaults)
-                            recents=([choice.id]+recents.split(separator:"|").map(String.init).filter{$0 != choice.id}).prefix(20).joined(separator:"|")
-                            dismiss()
-                        } } } label: {
+                        NavigationLink { detail(choice,fill:false) } label: {
                             TemplateCard(catalog:catalog,choice:choice,selected:selectedID==choice.id,language:Self.language())
                         }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { selectedID=choice.id }).accessibilityIdentifier("template."+choice.id)
                         // The star stands on the card, so a template is marked where it is chosen and not only on its own page.
@@ -129,6 +149,8 @@ struct TemplateDetail: View {
     let store: NotebookStore
     let catalog: TemplateCatalog
     let choice: TemplateChoice
+    /// Opened from "Pages from your calendar": the switches start on, and asking for access follows from them as when the reader turns them on.
+    var fillFromCalendar=false
     let insert: @MainActor ([PageContent], TextDefaults) async throws -> Void
     @State private var configuration=TemplateConfiguration()
     @State private var generatedConfiguration: TemplateConfiguration?
@@ -262,6 +284,7 @@ struct TemplateDetail: View {
         .task {
             if fields.contains("year") { let today=TemplateConfiguration(today:Date());configuration.year=today.year;configuration.month=today.month;if fields.contains("day") { configuration.day=today.day } }
             configuration.locale=TemplateChooser.language()
+            if fillFromCalendar,TemplateCatalog.fillablePlanners.contains(choice.id),!fillEvents { fillEvents=true;fillReminders=choice.id != "planner.week_2" }
             defaults=await store.preferences().textDefaults ?? TextDefaults();let fonts=await TemplateRenderer.registeredFonts(store);fontProjects=fonts.projects;versions=fonts.versions
             fontsReady=true;configuration.textSize=defaults.fontSize;generate();if let message=fonts.error { error=message }
         }

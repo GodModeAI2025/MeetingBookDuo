@@ -43,19 +43,13 @@ extension NotebookStore {
             retained.formUnion(pages.filter{!expired.contains($0.id)}.map(\.currentRevisionID))
             let candidates=full.filter{!retained.contains($0.id) && !latestPins.revisions.contains($0.id) && now.timeIntervalSince($0.createdAt)>30*86400}
             if !candidates.isEmpty || !expired.isEmpty {try transaction(journalChanges:false) {
-                for revision in candidates {
-                    try put(RevisionHeader(revision),key:revision.id.uuidString,kind:"revisionHeader")
-                    // Unassigned legacy intent is superseded by explicit current-state bootstrap on opt-in.
-                    for data in try records("outbox") {
-                        let entry=try decoder.decode(OutboxEntry.self,from:data)
-                        if entry.revisionID==revision.id {try removeRecord(entry.id.uuidString)}
-                    }
-                }
+                // Read once: every save adds a row, and a pass per pruned revision grew with both.
+                let outbox=try records("outbox").map{try decoder.decode(OutboxEntry.self,from:$0)},pruned=Set(candidates.map(\.id))
+                // A cancel ends the longest loop here; the transaction then rolls back.
+                for revision in candidates {try Task.checkCancellation();try put(RevisionHeader(revision),key:revision.id.uuidString,kind:"revisionHeader")}
                 for page in pages where expired.contains(page.id) {try put(page,key:page.id.uuidString,kind:"expiredPage")}
-                for data in try records("outbox") {
-                    let entry=try decoder.decode(OutboxEntry.self,from:data)
-                    if expired.contains(entry.pageID) {try removeRecord(entry.id.uuidString)}
-                }
+                // Unassigned legacy intent is superseded by explicit current-state bootstrap on opt-in.
+                for entry in outbox where pruned.contains(entry.revisionID) || expired.contains(entry.pageID) {try removeRecord(entry.id.uuidString)}
                 for note in library.notes where note.deletedAt != nil && note.pageIDs.allSatisfy(expired.contains) {try put(note,key:"expired-note-"+note.id.uuidString,kind:"expiredNote")}
                 library.notes.removeAll { note in note.deletedAt != nil && note.pageIDs.allSatisfy(expired.contains) }
                 // An expired individual page is already outside note membership.
