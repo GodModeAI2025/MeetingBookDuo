@@ -359,3 +359,90 @@ struct WheelLabelClearanceTests {
         }
     }
 }
+
+extension TemplateTests {
+    func pages(_ id:String,_ configure:(inout TemplateConfiguration)->Void) throws -> [TemplateInstance] {
+        var c=TemplateConfiguration();configure(&c);return try TemplateCatalog.builtIn().instantiate(id:id,configuration:c)
+    }
+    func texts(_ id:String,_ configure:(inout TemplateConfiguration)->Void) throws -> [String] {
+        try pages(id,configure).flatMap(\.primitives).filter {$0.kind == .text}.map(\.text)
+    }
+    @Test func datedTemplatesStartOnTheLocalToday() throws {
+        var berlin=Calendar(identifier:.buddhist);berlin.timeZone=TimeZone(identifier:"Europe/Berlin")!
+        let c=TemplateConfiguration(today:Date(timeIntervalSince1970:1826062200),calendar:berlin) // 2027-11-12 23:30 UTC
+        #expect(c.year==2027 && c.month==11 && c.day==13)
+    }
+    @Test func countAdvancesPlannerDates() throws {
+        let days=try texts("planner.day_1") {$0.year=2026;$0.month=3;$0.day=2;$0.count=7}
+        for d in 2...8 {#expect(days.contains(String(format:"2026-03-%02d",d)))}
+        let weeks=try texts("planner.week_1") {$0.year=2026;$0.month=12;$0.day=30;$0.count=2}
+        #expect(weeks.contains {$0.hasSuffix("2026-12-30")} && weeks.contains {$0.hasSuffix("2027-01-06")})
+        let months=try texts("planner.month") {$0.year=2026;$0.month=11;$0.day=30;$0.count=3}
+        #expect(["November 2026","Dezember 2026","Januar 2027"].allSatisfy(months.contains))
+        for id in ["planner.habits","planner.budget"] {
+            let configs=Set(try pages(id) {$0.year=2027;$0.month=1;$0.day=31;$0.count=2}.map {"\($0.configuration!.year)-\($0.configuration!.month)"})
+            #expect(configs==["2027-1","2027-2"])
+            let heads=try texts(id) {$0.year=2027;$0.month=1;$0.day=31;$0.count=2}
+            #expect(heads.contains {$0.hasSuffix(" · Januar 2027")} && heads.contains {$0.hasSuffix(" · Februar 2027")},"\(id) names its month")
+        }
+        #expect(Set(try pages("planner.year") {$0.year=2026;$0.count=2}.compactMap {$0.configuration?.year})==[2026,2027])
+        let years=try texts("planner.year") {$0.year=2026;$0.count=2}
+        #expect(years.contains {$0.hasSuffix(" 2026")} && years.contains {$0.hasSuffix(" 2027")})
+        let notes=try pages("planner.note") {$0.count=2}
+        #expect(notes.count==2 && notes[0]==notes[1])
+    }
+    @Test func weekAndDayListOnlyTheirOwnHolidays() throws {
+        let week=try texts("planner.week_1") {$0.year=2026;$0.month=12;$0.day=30;$0.holidayJurisdiction="BY"}
+        #expect(week.contains {$0.hasPrefix("01.01. Neujahr")} && !week.contains {$0.hasPrefix("25.12.")})
+        let ordinary=try texts("planner.day_1") {$0.year=2026;$0.month=5;$0.day=4;$0.holidayJurisdiction="BY"}
+        #expect(!ordinary.contains {$0.contains("Tag der Arbeit") || $0.contains("Feiertage")})
+        let mayDay=try texts("planner.day_2") {$0.year=2026;$0.month=5;$0.day=1;$0.holidayJurisdiction="BY"}
+        #expect(mayDay.contains("01.05. Tag der Arbeit") && !mayDay.contains {$0.contains("Christi Himmelfahrt")})
+        #expect(!(try texts("planner.week_1") {$0.year=2199;$0.month=12;$0.day=31;$0.holidayJurisdiction="DE"}).contains {$0.contains("Neujahr")})
+    }
+    @Test func sundayWeekTakesTheIsoWeekOfItsMonday() throws {
+        #expect(try texts("planner.week_1") {$0.year=2026;$0.month=1;$0.day=4;$0.mondayFirst=false}.contains {$0.hasPrefix("KW 2 / 2026")})
+    }
+    @Test func blankPaperNeverTakesRuling() throws {
+        #expect(try pages("meetingbook.lined") {_ in}[0].takesPaperRuling)
+        #expect(!(try pages("meetingbook.blank") {_ in}[0].takesPaperRuling))
+        #expect(!(try pages("planner.note") {_ in}[0].takesPaperRuling))
+    }
+    func cells(_ pages:[TemplateInstance]) -> [PlannerCell] { TemplateCatalog.plannerCells(pages).flatMap{$0} }
+    @Test func aMonthPlanMapsEveryDayToItsRowOnEveryPage() throws {
+        let month=try pages("planner.month") {$0.year=2028;$0.month=2}
+        #expect(month.count>1);#expect(TemplateCatalog.copies(month)==[0..<month.count],"The table pages belong to the one copy")
+        let all=cells(month)
+        #expect(all.filter{$0.kind == .events}.map(\.day)==Array(1...29));#expect(all.filter{$0.kind == .tasks}.map(\.day)==Array(1...29))
+        #expect(all.allSatisfy{$0.year==2028 && $0.month==2 && $0.hour==nil})
+        for (page,list) in zip(month,TemplateCatalog.plannerCells(month)) { for cell in list where cell.kind == .events { #expect(page.writingRegions.first{$0.id==cell.regionID}?.label=="Termin · #\(cell.day)") } }
+        let english=try pages("planner.month") {$0.year=2028;$0.month=2;$0.locale="en"}
+        #expect(cells(english).map{[$0.day,$0.kind == .events ? 1:0]}==all.map{[$0.day,$0.kind == .events ? 1:0]},"The language of the template changes the labels, not the days")
+    }
+    @Test func aWeekOverviewTakesTheDatesOfItsRowsAcrossTheYearEnd() throws {
+        for first in [true,false] {
+            let week=try pages("planner.week_1") {$0.year=2026;$0.month=12;$0.day=28;$0.mondayFirst=first}
+            let dates=try CalendarLayout.weekDates(year:2026,month:12,day:28,mondayFirst:first).map{CalendarLayout.calendar.dateComponents([.year,.month,.day],from:$0)}.map{[$0.year!,$0.month!,$0.day!]}
+            #expect(cells(week).filter{$0.kind == .events}.map{[$0.year,$0.month,$0.day]}==dates);#expect(cells(week).filter{$0.kind == .tasks}.map{[$0.year,$0.month,$0.day]}==dates)
+        }
+        #expect(cells(try pages("planner.week_1") {$0.year=2026;$0.month=12;$0.day=28}).last?.year==2027)
+    }
+    @Test func aDayAndAWeekScheduleMapEveryHourOfTheWholeCopy() throws {
+        let day=try pages("planner.day_1") {$0.year=2026;$0.month=11;$0.day=25}
+        #expect(day.count>1,"The hours and the tasks break over pages")
+        #expect(cells(day).compactMap(\.hour)==Array(6...22));#expect(!cells(day).filter{$0.kind == .tasks}.isEmpty);#expect(cells(day).allSatisfy{$0.day==25})
+        #expect(cells(day).filter{$0.kind == .tasks}.allSatisfy{$0.hour==nil})
+        for size in [24.0,30,36] {
+            let week=try pages("planner.week_2") {$0.year=2026;$0.month=11;$0.day=25;$0.textSize=size;$0.inkAscent=size*1.02;$0.inkDescent=size*0.3}
+            let all=cells(week)
+            #expect(all.count==7*17);#expect(all.compactMap(\.hour)==Array(repeating:Array(6...22),count:7).flatMap{$0},"\(size)")
+            #expect(all.map(\.day)==[23,24,25,26,27,28,29].flatMap{Array(repeating:$0,count:17)},"Each weekday keeps its hours, wherever the page breaks at \(size)")
+        }
+    }
+    @Test func copiesSplitWhereTheDateChangesAndOtherTemplatesHaveNoCells() throws {
+        let days=try pages("planner.day_1") {$0.year=2026;$0.month=11;$0.day=30;$0.count=2}
+        let copies=TemplateCatalog.copies(days);#expect(copies.count==2)
+        #expect(cells(Array(days[copies[1]])).allSatisfy{$0.month==12 && $0.day==1});#expect(!cells(Array(days[copies[1]])).isEmpty)
+        for id in ["planner.year","tool.jahreskalender","meetingbook.lined","planner.day_2"] { #expect(cells(try pages(id) {_ in}).isEmpty,"\(id)") }
+    }
+}

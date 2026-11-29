@@ -3,12 +3,14 @@ import CoreHaptics
 import MeetingBookCore
 
 struct CustomizeView: View {
-    private var paperAppearance: PaperAppearance { PaperAppearance(defaultPaper:paper) }
+    private var paperAppearance: PaperAppearance { PaperAppearance(defaultPaper:paper,dark:book.dark) }
+    @Environment(\.paperAppearance) private var book
     @Environment(\.personalSymbols) private var personalSymbols
     let store: NotebookStore
     let session: EditorSession?
     var library:LibraryModel? = nil
     @Environment(\.bookCover) private var coverStore
+    @Environment(\.coverFonts) private var coverFonts
     @State private var coverSettings=false
     @State private var symbolStudio=false
     @Environment(\.dismiss) private var dismiss
@@ -20,9 +22,11 @@ struct CustomizeView: View {
     @State private var error: String?
     @State private var busy=false
     @State private var fontsReady=false
-    @AppStorage("paper") private var paper="classic"
-    @AppStorage("ruling") private var ruling="lined"
-    @AppStorage("haptics") private var haptics=false
+    @State private var savedDefaults: TextDefaults?
+    private var paper: String {BookShelf.paper ?? "classic"}
+    private var ruling: String {BookShelf.ruling}
+    @AppStorage("haptics") private var haptics=true
+    @AppStorage("pageTurnSound") private var pageTurnSound=true
     @AppStorage("startup") private var startup="last"
     var body: some View {
         NavigationStack {
@@ -35,12 +39,11 @@ struct CustomizeView: View {
                     }
                     Picker("Document size",selection:$defaults.fontSize) { Text("Small · 24").tag(24.0);Text("Medium · 30").tag(30.0);Text("Large · 36").tag(36.0) }
                     Picker("Ink",selection:$defaults.ink) { Text("Marine").tag("marine");Text("Plum").tag("plum");Text("Ochre").tag("ochre");Text("Teal").tag("teal");Text("Graphite").tag("graphite") }
-                    Picker("Paper",selection:$paper) { Text("Classic").tag("classic");Text("Cream").tag("cream");Text("Rose").tag("rose") }
-                    Picker("Ruling",selection:$ruling) { Text("Lined").tag("lined");Text("Grid").tag("grid");Text("Dots").tag("dots") }
+                    Picker("Ruling",selection:Binding(get:{ruling},set:{BookShelf.setRuling($0)})) { Text("Lined").tag("lined");Text("Grid").tag("grid");Text("Dots").tag("dots") }
                     ContrastChoice(paper:paper,ink:$defaults.ink)
                     Text("ÄÖÜ äöü ß € · A quiet place to think.").font(Font(HandwritingFontCatalog.font(catalogID:defaults.fontCatalogID,personalVersion:versions.first{$0.id==defaults.fontVersionID},size:defaults.fontSize)))
                     Text("Defaults apply to new writing. Existing pages change only after preview and confirmation.").font(.caption)
-                    Button("Save defaults") { run { var p=await store.preferences();p.version=2;p.textDefaults=defaults;try await store.savePreferences(p);library?.syncForeground();await session?.loadFonts() } }.disabled(!fontsReady)
+                    Button("Save defaults") { run { try await save(defaults) } }.disabled(!fontsReady)
                 }
                 if let session {
                     Section("Existing note") {
@@ -50,10 +53,10 @@ struct CustomizeView: View {
                                 await session.loadFonts()
                                 let candidate=try session.preview(pageIDs:Set(session.snapshot.note.pageIDs)) { content in
                                     content.prepareForEditing();content.style.paper=paper;content.style.ink=defaults.ink;content.style.fontSize=defaults.fontSize
-                                    if content.template.supportsPaperRuling { content.style.ruling=ruling }
+                                    if content.template.takesPaperRuling { content.style.ruling=ruling }
                                     for i in content.textBlocks.indices { content.textBlocks[i].fontCatalogID=defaults.fontCatalogID;content.textBlocks[i].fontVersionID=defaults.fontVersionID;content.textBlocks[i].fontSize=defaults.fontSize;content.textBlocks[i].ink=defaults.ink }
                                 }
-                                if let content=candidate.contents[session.activePageID] { let resources=try await PageRenderer.resources(for:content,store:store);previewImage=try PageRenderer.image(content,resources:resources,scale:0.6) }
+                                if let content=candidate.contents[session.activePageID] { let resources=try await PageRenderer.resources(for:content,store:store);previewImage=try PageRenderer.image(content,resources:resources,scale:0.6,dark:paperAppearance.dark) }
                                 preview=candidate
                             }
                         }.disabled(session.busy || session.hasCurrentAssetWrites || !fontsReady)
@@ -69,21 +72,12 @@ struct CustomizeView: View {
                 Section("Opening the notebook") {
                     Picker("Start with",selection:$startup) { Text("Last page").tag("last");Text("New note").tag("new");Text("Latest bookmark").tag("bookmark") }
                     if CHHapticEngine.capabilitiesForHardware().supportsHaptics { Toggle("Haptic feedback",isOn:$haptics) }
+                    Toggle("Page turning sound",isOn:$pageTurnSound)
                 }
-                if let library {
-                    Section("Widget privacy") {
-                        Toggle("Show note text in widgets",isOn:Binding(get:{library.widgetPreviewEnabled},set:{enabled in Task {await library.setWidgetPreview(enabled)}}))
-                        Text("Off by default. Enabling copies up to 120 characters from each linked page to system widget surfaces. Only saved text is copied; images and handwriting are not shared.").font(.caption)
-                        Text("The shared file is protected while your device is locked. Already rendered widget previews may remain in system caches, including after locking or turning previews off. Refresh timing is controlled by the system.").font(.caption)
-                        if library.widgetRevocationPending {Text("Preview removal is pending. Previously cached text may still be visible.").foregroundStyle(.secondary)}
-                        if library.widgetPublicationFailed {
-                            Text("The widget could not refresh. Your notebook changes are saved.")
-                            Button("Retry widget update") {Task {await library.refreshWidget()}}
-                        }
-                    }
-                }
+                Section { NavigationLink { SourcesPage() } label: { Label("Sources",systemImage:"tray.full") }.accessibilityIdentifier("customize.sources") }
                 Section("Privacy and help") {
-                    Text("MeetingBook works offline without registration. It does not record audio, read your location or contacts, run analytics, or recognize text in drawings.")
+                    Text("MeetingBook works without registration. It goes online only for iCloud transfer, for the sources Places, Wikipedia and Weather, and to summarize Wikipedia articles through Apple’s Private Cloud Compute, each only once you turn it on. It does not record audio, read your location, run analytics, or recognize text in drawings. If a photo you insert is kept in iCloud, iOS loads it from there. None of it goes to us.")
+                    Text(SourcesPage.privacy)
                     Text("Optional iCloud transfer requires your consent for the selected account and library, including notes, images and personal handwriting fonts. Local saves continue independently. Keep separate backups of important work.")
                     Text("If saving fails, keep this window open and use Export and recovery to capture its unsaved drafts. Other windows and open Font Studio drawings must be exported from their own window.")
                 }
@@ -98,22 +92,28 @@ struct CustomizeView: View {
                 if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 }.listRowBackground(paperAppearance.color)
             }.paperSurface().navigationTitle("Customize").disabled(busy)
-                .toolbar { Button("Done") { dismiss() } }
-                .task { defaults=await store.preferences().textDefaults ?? TextDefaults();fontProjects=await store.fontProjects();versions=fontProjects.flatMap(\.versions);for v in versions { do { try await PersonalFontService(assets:store.assets).register(version:v) } catch { self.error=error.localizedDescription;return } };fontsReady=true }
+                .toolbar { Button("Done") { run { if unsaved { try await save(defaults) };dismiss() } } }
+                .task { defaults=await store.preferences().textDefaults ?? TextDefaults();savedDefaults=defaults;let fonts=await TemplateRenderer.registeredFonts(store);fontProjects=fonts.projects;versions=fonts.versions;if let message=fonts.error { error=message };fontsReady=true }
                 .onChange(of:defaults) { _,_ in preview=nil;previewImage=nil }
                 .onChange(of:paper) { _,_ in preview=nil;previewImage=nil }
                 .onChange(of:ruling) { _,_ in preview=nil;previewImage=nil }
-                .sheet(isPresented:$coverSettings) {if let coverStore {CoverSettingsView(store:coverStore).bookCoverShield(allowInitiallyClosed:true)}}
+                .onChange(of:book.dark) { _,_ in preview=nil;previewImage=nil }
+                .sheet(isPresented:$coverSettings) {if let coverStore {CoverSettingsView(store:coverStore,fonts:coverFonts).bookCoverShield(allowInitiallyClosed:true,offersDesign:false)}}
                 .fullScreenCover(isPresented:$symbolStudio) { SymbolStudio().bookCoverShield() }
-        }.paperContext(PaperAppearance(defaultPaper:paper))
+        }.paperContext(paperAppearance)
+        // Swiping the sheet away skips Done; the values are captured before the view state goes away.
+        .onDisappear { if unsaved { let d=defaults;Task { try? await save(d) } } }
     }
+    private var unsaved: Bool { fontsReady && defaults != savedDefaults }
+    private func save(_ d: TextDefaults) async throws { var p=await store.preferences();p.version=2;p.textDefaults=d;try await store.savePreferences(p);savedDefaults=d;library?.syncForeground();await session?.loadFonts() }
     private func run(_ action:@escaping @MainActor () async throws -> Void) { Task { busy=true;defer {busy=false};do {try await action()} catch {self.error=error.localizedDescription} } }
 }
 
 @MainActor enum PaperContrast {
     static func ratio(paper: String,ink: String) -> Double {
         func luminance(_ color: UIColor) -> Double {
-            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0;color.getRed(&r,green:&g,blue:&b,alpha:&a)
+            // The warning judges the light paper every export shows.
+            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0,a:CGFloat=0;color.resolvedColor(with:UITraitCollection(userInterfaceStyle:.light)).getRed(&r,green:&g,blue:&b,alpha:&a)
             func linear(_ v:CGFloat) -> Double { let x=Double(v);return x<=0.04045 ? x/12.92 : pow((x+0.055)/1.055,2.4) }
             return 0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)
         }
@@ -144,16 +144,21 @@ struct SyncSettingsView:View {
         NavigationStack {
             Form {
                 Group {
+                if !library.allowsCloud {
+                    Section("iCloud transfer") {Text("Only the first book can use iCloud transfer, so the notes of different books never mix in iCloud.").accessibilityIdentifier("sync.firstBookOnly")}
+                } else {
                 Section("iCloud transfer") {
                     Text(status).accessibilityIdentifier("sync.status")
                     Text("Local saves work independently of iCloud. Sync is not a separate backup.").font(.caption)
+                    if library.syncBusy {ProgressView("Preparing transfer")}
                     if library.inspection == nil {
-                        Button("Inspect iCloud library") {Task {await library.beginCloudInspection()}}
-                        if library.syncScope?.accountFingerprint != nil {Button("Resume or retry this account") {Task {await library.retryCloud()}}}
+                        Button("Inspect iCloud library") {Task {await library.beginCloudInspection()}}.disabled(library.syncBusy)
+                        if library.syncScope?.accountFingerprint != nil {Button("Resume or retry this account") {Task {await library.retryCloud()}}.disabled(library.syncBusy)}
                     }
-                    if library.inspection != nil {Button("Retry inspection") {Task {await library.retryCloud()}}}
-                    Button("Disable transfer, keep data") {Task {await library.disableCloud()}}
+                    if library.inspection != nil {Button("Retry inspection") {Task {await library.retryCloud()}}.disabled(library.syncBusy)}
+                    Button("Disable transfer, keep data") {Task {await library.disableCloud()}}.accessibilityIdentifier("sync.disable")
                     Text("Disabling keeps local and iCloud data. Already submitted transfers may finish.").font(.caption)
+                }
                 }
                 if library.inspection != nil {
                     Section("Choose this account’s library") {
@@ -163,7 +168,7 @@ struct SyncSettingsView:View {
                         Text("Merge adds all current local content as new copies to this cloud library. Keep separate opens the cloud library and retains the local library on this device.").font(.caption)
                         Button("Merge all local content") {Task {await library.commitCloudChoice(merge:true,personalContentConsent:consent)}}.disabled(!consent || library.inspectionToken==nil)
                         Button("Keep libraries separate") {Task {await library.commitCloudChoice(merge:false,personalContentConsent:consent)}}.disabled(!consent || library.inspectionToken==nil)
-                    }
+                    }.disabled(library.syncBusy)
                 }
                 if let message=library.syncMessage {Section {Text(message).foregroundStyle(.secondary).textSelection(.enabled)}}
                 if !library.pageConflicts.isEmpty {
@@ -191,7 +196,7 @@ struct SyncSettingsView:View {
                         }
                         Text("Saved pages can still be protected by Undo in any window. Close Font Studio and finish drafts first.").font(.caption)
                         Button("Retire saved Undo history and retry") {retireConfirmation=true}
-                    }
+                    }.disabled(library.syncBusy)
                 }
                 if !library.transportIssues.isEmpty {
                     Section("Transfer needs attention") {
@@ -200,12 +205,12 @@ struct SyncSettingsView:View {
                                 VStack(alignment:.leading,spacing:8) {
                                     Text(issueMessage(issue.code))
                                     if let deadline=issue.retryAfter {Text(deadline,format:.dateTime)}
-                                    if [.offline,.quota,.rateLimited,.oversize,.service,.missingProvider].contains(issue.code) {Button("Retry transfer") {Task {await library.retryIssue(id)}}}
+                                    if [.offline,.quota,.rateLimited,.oversize,.service,.missingProvider].contains(issue.code),library.inspection != nil || library.syncScope?.enabled == true {Button("Retry transfer") {Task {await library.retryIssue(id)}}}
                                 }
                             }
                         }
                         Text("Use Export and recovery to keep a separate package while transfer is blocked.").font(.caption)
-                    }
+                    }.disabled(library.syncBusy)
                 }
                 if !library.retainedRoots.isEmpty {
                     Section("Retained libraries on this device") {
@@ -223,19 +228,18 @@ struct SyncSettingsView:View {
                                 }
                             }
                         }
-                    }
+                    }.disabled(library.syncBusy)
                 }
                 }.listRowBackground(paperAppearance.color)
-            }.paperSurface().disabled(library.syncBusy)
-            .overlay {if library.syncBusy {ProgressView("Preparing transfer")}}
+            }.paperSurface()
             .navigationTitle("iCloud").navigationBarTitleDisplayMode(.inline)
-            .toolbar {Button("Done") {dismiss()}.disabled(library.syncBusy)}
+            .toolbar {Button("Done") {dismiss()}}
             .onChange(of:library.inspection?.rootID) {_,_ in consent=false}
             .task {do {try await library.refreshSyncDiagnostics()} catch {library.syncStatus = .integrity;library.syncMessage=error.localizedDescription};await library.loadRetainedRoots()}
             .confirmationDialog("Retire Undo history in every window for this library?",isPresented:$retireConfirmation,titleVisibility:.visible) {
                 Button("Retire Undo history") {Task {await library.retireUndoAndRetry()}}
             } message: {Text("Only saved sessions are eligible. Undo and Redo will be cleared explicitly; saved revisions and recovery copies remain available.")}
-        }.interactiveDismissDisabled(library.syncBusy)
+        }
     }
     private var status:LocalizedStringResource {
         switch library.syncStatus {
@@ -256,7 +260,7 @@ struct SyncSettingsView:View {
     }
 
     private func reason(_ reason:SyncPendingReason) -> LocalizedStringResource {
-        switch reason {case .ready:"Ready for local activation";case .incomplete:"Waiting for complete downloaded content";case .leased:"Protected by an open draft or Undo history";case .conflict:"Complete change needs a decision"}
+        switch reason {case .ready:"Ready for local activation";case .incomplete:"Waiting for complete downloaded content";case .leased:"Protected by an open draft or Undo history";case .conflict:"Complete change needs a decision";case .invalid:"Downloaded content could not be validated. The last valid content remains available."}
     }
     private func issueMessage(_ code:SyncTransportState.Code) -> LocalizedStringResource {
         switch code {
@@ -306,12 +310,12 @@ private struct SyncPageConflictView:View {
             }.listRowBackground(paperAppearance.color)
             }.paperSurface().navigationTitle("Review conflict")
         .onChange(of:library.pageConflicts.map(\.id)) {_,ids in if !ids.contains(conflict.id) {dismiss()}}
-        .task {
+        .task(id:paperAppearance.dark) {
             guard let store=library.store else {return}
             do {
                 let revisions=try await store.conflictSourceRevisions(conflict)
                 var images:[UIImage]=[]
-                for revision in revisions {let resources=try await PageRenderer.resources(for:revision.content,store:store);images.append(try PageRenderer.image(revision.content,resources:resources,scale:0.6))}
+                for revision in revisions {let resources=try await PageRenderer.resources(for:revision.content,store:store);images.append(try PageRenderer.image(revision.content,resources:resources,scale:0.6,dark:paperAppearance.dark))}
                 guard library.store?.identity==store.identity else {return};previews=images;sourceTexts=revisions.map{$0.content.textBlocks.map(\.text).joined(separator:"\n")}
             } catch {previewError=error.localizedDescription}
         }

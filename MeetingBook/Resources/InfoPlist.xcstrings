@@ -1,0 +1,74 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSCalendarsFullAccessUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du deinen Kalender durchsuchst oder einen Planer mit deinen Terminen füllst, liest MeetingBook sie auf diesem Gerät. Deinen Kalender ändert die App nie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you search your calendar or fill a planner with your appointments, MeetingBook reads them on this device. It never changes your calendar."
+          }
+        }
+      }
+    },
+    "NSContactsUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du deine Kontakte durchsuchst, um Name, Nummer oder Adresse auf eine Seite zu schreiben, liest MeetingBook sie auf diesem Gerät. Deine Kontakte ändert die App nie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you search your contacts to write a name, number or address on a page, MeetingBook reads them on this device. It never changes your contacts."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook durchsucht deine Fotos auf diesem Gerät, während du in „Aus Quellen einfügen“ suchst, damit du sie auf eine Seite legen kannst. Deine Mediathek ändert die App nie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook searches your photos on this device while you search in “Insert from sources”, so you can put them on a page. It never changes your library."
+          }
+        }
+      }
+    },
+    "NSRemindersFullAccessUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du deine Erinnerungen durchsuchst, um sie als Checkliste auf eine Seite zu setzen, oder einen Planer mit ihnen füllst, liest MeetingBook sie auf diesem Gerät. Deine Erinnerungen ändert die App nie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you search your reminders to put them on a page as a checklist, or fill a planner with them, MeetingBook reads them on this device. It never changes your reminders."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

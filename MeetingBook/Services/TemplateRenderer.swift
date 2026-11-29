@@ -10,6 +10,18 @@ import UIKit
 /// Caller supplies the single page-to-view transform; this renderer never changes stored coordinates.
 @MainActor enum TemplateRenderer {
     enum RenderError: Error { case labelOverflow(String) }
+    static func registeredFonts(_ store: NotebookStore) async -> (projects:[FontProject],versions:[FontVersion],error:String?) {
+        // A version that cannot register is left out, so one bad asset cannot block every font picker.
+        let projects=await store.fontProjects();var versions:[FontVersion]=[],message:String?
+        for project in projects {
+            for version in project.versions {
+                do { try await PersonalFontService(assets:store.assets).register(version:version);versions.append(version) }
+                // The reader can act on a name and a way out, not on a build error.
+                catch { message=String(localized:"The personal font “\(project.name)” could not be loaded and is left out. Publish it again in Font Studio.") }
+            }
+        }
+        return (projects,versions,message)
+    }
     static func draw(_ instance: TemplateInstance, in context: CGContext) throws {
         try TemplateValidation.validate(instance)
         context.saveGState();defer {context.restoreGState()}
@@ -35,19 +47,32 @@ import UIKit
             }
         }
     }
-    private static func drawLabel(_ value:String,in rect:CGRect,size:Double,tone:Double,context:CGContext) throws {
-        var fontSize=size
-        var setter:CTFramesetter!
-        var measured=CGSize.zero
+    private static func framesetter(_ value: String,size: Double,tone: Double) -> CTFramesetter {
+        let font=CTFontCreateWithName("Helvetica" as CFString,size,nil)
+        let attributes:[NSAttributedString.Key:Any]=[NSAttributedString.Key(kCTFontAttributeName as String):font,NSAttributedString.Key(kCTForegroundColorAttributeName as String):CGColor(gray:tone,alpha:1)]
+        return CTFramesetterCreateWithAttributedString(NSAttributedString(string:value,attributes:attributes))
+    }
+    /// The size a printed label is drawn at, or nil if it does not fit its box at any size.
+    /// Labels are drawn a quarter larger than the size a template stores: at the scale of a phone leaf a 16 pt label came out below 10 pt.
+    /// Stored pages and their page breaks stay as they are. A label that does not fit steps down to its stored size and from there as before.
+    static func labelSize(_ value: String,in box: CGSize,stored: Double) -> Double? {
+        var fontSize=stored*1.25
         repeat {
-            let font=CTFontCreateWithName("Helvetica" as CFString,fontSize,nil)
-            let attributes:[NSAttributedString.Key:Any]=[NSAttributedString.Key(kCTFontAttributeName as String):font,NSAttributedString.Key(kCTForegroundColorAttributeName as String):CGColor(gray:tone,alpha:1)]
-            setter=CTFramesetterCreateWithAttributedString(NSAttributedString(string:value,attributes:attributes))
-            measured=CTFramesetterSuggestFrameSizeWithConstraints(setter,CFRange(),nil,CGSize(width:rect.width,height:10000),nil)
-            if measured.height<=rect.height+0.1 {break}
-            fontSize -= 0.5
-        } while fontSize>=10
-        guard measured.height<=rect.height+0.1 else {throw RenderError.labelOverflow(value)}
+            let setter=framesetter(value,size:fontSize,tone:0)
+            var fits=CTFramesetterSuggestFrameSizeWithConstraints(setter,CFRange(),nil,CGSize(width:box.width,height:10000),nil).height<=box.height+0.1
+            if fits,fontSize>stored {
+                // A long word does not wrap. Enlarged it would run past its box, as in a narrow table column.
+                let frame=CTFramesetterCreateFrame(setter,CFRange(),CGPath(rect:CGRect(x:0,y:0,width:box.width,height:10000),transform:nil),nil)
+                fits=(CTFrameGetLines(frame) as! [CTLine]).allSatisfy { CTLineGetTypographicBounds($0,nil,nil,nil)-CTLineGetTrailingWhitespaceWidth($0)<=Double(box.width)+0.5 }
+            }
+            if fits {return fontSize}
+            fontSize=fontSize>stored && fontSize-0.5<stored ? stored : fontSize-0.5
+        } while fontSize>=min(10,stored)
+        return nil
+    }
+    private static func drawLabel(_ value:String,in rect:CGRect,size:Double,tone:Double,context:CGContext) throws {
+        guard let fontSize=labelSize(value,in:rect.size,stored:size) else {throw RenderError.labelOverflow(value)}
+        let setter=framesetter(value,size:fontSize,tone:tone)
         context.saveGState();defer {context.restoreGState()}
         context.translateBy(x:rect.minX,y:rect.maxY);context.scaleBy(x:1,y:-1);context.textMatrix = .identity
         let path=CGPath(rect:CGRect(origin:.zero,size:rect.size),transform:nil)

@@ -21,18 +21,20 @@ struct PageClipboard: Codable {
         for version in fonts { try FontValidation.validateGenerated(assets[version.assetHash]!) }
         if let hash=content.drawingAssetHash { _ = try PKDrawing(data:assets[hash]!) }
         for image in content.images {
-            for hash in [image.assetHash,image.previewAssetHash].compactMap({ $0 }) {
-                guard let source=CGImageSourceCreateWithData(assets[hash]! as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
-                      CGImageSourceGetCount(source)==1,CGImageSourceGetType(source) as String? == UTType.png.identifier,
-                      let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
-                      let width=properties[kCGImagePropertyPixelWidth] as? Int,let height=properties[kCGImagePropertyPixelHeight] as? Int,
-                      width>0,height>0,width<=40_000_000/height,
-                      properties[kCGImagePropertyGPSDictionary] == nil,properties[kCGImagePropertyExifDictionary] == nil,
-                      properties[kCGImagePropertyIPTCDictionary] == nil,
-                      (properties[kCGImagePropertyOrientation] as? Int ?? 1)==1 else { throw NotebookError.invalidAsset }
-                if hash == image.previewAssetHash { guard max(width,height)<=4096 else { throw NotebookError.invalidAsset } }
-            }
+            for hash in [image.assetHash,image.previewAssetHash].compactMap({ $0 }) { try Self.validatePicture(assets[hash]!,preview:hash == image.previewAssetHash) }
         }
+    }
+    /// One PNG within the import pixel limit, without EXIF, GPS or IPTC and upright, read from its header alone; a preview at most 4096 pixels long.
+    static func validatePicture(_ bytes: Data,preview: Bool) throws {
+        guard let source=CGImageSourceCreateWithData(bytes as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
+              CGImageSourceGetCount(source)==1,CGImageSourceGetType(source) as String? == UTType.png.identifier,
+              let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width=properties[kCGImagePropertyPixelWidth] as? Int,let height=properties[kCGImagePropertyPixelHeight] as? Int,
+              width>0,height>0,width<=40_000_000/height,
+              properties[kCGImagePropertyGPSDictionary] == nil,properties[kCGImagePropertyExifDictionary] == nil,
+              properties[kCGImagePropertyIPTCDictionary] == nil,
+              (properties[kCGImagePropertyOrientation] as? Int ?? 1)==1 else { throw NotebookError.invalidAsset }
+        if preview { guard max(width,height)<=4096 else { throw NotebookError.invalidAsset } }
     }
     @MainActor static func copy(content: PageContent, store: NotebookStore) async throws {
         let lease=store.protection.retain(blocksCollection:true);defer {withExtendedLifetime(lease){}}
@@ -45,9 +47,20 @@ struct PageClipboard: Codable {
         let fallback=try PageRenderer.image(content,resources:resources).pngData()!
         UIPasteboard.general.setItems([[Self.type:encoded,UTType.png.identifier:fallback]])
     }
-    @MainActor static func paste(into session: EditorSession) async throws {
+    /// What Paste says when it puts nothing on the page: the clipboard holds neither page nor picture, or a picture no reader takes.
+    struct NothingToPaste: LocalizedError {
+        var unreadable=false
+        var errorDescription: String? { unreadable ? String(localized:"The picture on the clipboard cannot be read or is too large.") : String(localized:"The clipboard holds no page and no picture.") }
+    }
+    /// Whether the clipboard holds a page or a picture, asked of its types alone: reading its data makes the system ask for permission to paste.
+    static func offers(_ board: UIPasteboard = .general) -> Bool {
+        board.contains(pasteboardTypes:[type]) || board.hasImages || board.types.contains { UTType($0)?.conforms(to:.image) == true }
+    }
+    @MainActor static func paste(into session: EditorSession,from board: UIPasteboard = .general) async throws {
+        // Where the types already say there is nothing to paste nothing is read, so text copied in another app brings no question from the system.
+        guard offers(board) else { throw NothingToPaste() }
         // This read happens only in response to the explicit Paste command.
-        if let data=UIPasteboard.general.data(forPasteboardType:type) {
+        if let data=board.data(forPasteboardType:type) {
             guard data.count<=140_000_000 else { throw NotebookError.invalidAsset }
             let payload=try JSONDecoder().decode(Self.self,from:data);try payload.validate()
             try await session.flush()
@@ -55,10 +68,15 @@ struct PageClipboard: Codable {
             for (hash,bytes) in payload.assets { let staged=try await session.store.assets.stage(data:bytes,expectedHash:hash);_ = try await session.store.assets.finalize(staged) }
             try await session.paste(content:EditorSession.freshIDs(payload.content),fonts:payload.fonts,completingAssetToken:token)
         } else {
-            for type in [UTType.png,UTType.jpeg,UTType.heic,UTType.tiff] {
-                if let data=UIPasteboard.general.data(forPasteboardType:type.identifier) { try await session.importImage(data);return }
+            // The import takes one still picture; a GIF of several frames, a WebP or any other kind it refuses comes in through UIImage as PNG.
+            let raw=board.types.compactMap { UTType($0) }.first { $0.conforms(to:.image) }.flatMap { board.data(forPasteboardType:$0.identifier) }
+            // shortcut: the two readers behind the first decode and encode on the main actor, a second or two for a very large picture; move them off it if that shows.
+            for candidate in [{ raw },{ raw.flatMap { UIImage(data:$0)?.pngData() } },{ board.image?.pngData() }] as [() -> Data?] {
+                guard let data=candidate() else { continue }
+                do { try await session.importImage(data);return } catch NotebookError.invalidAsset {}
             }
-            throw NotebookError.invalidAsset
+            // The types promised a picture, so what is left here is one that gave no data or that no reader took.
+            throw NothingToPaste(unreadable:true)
         }
     }
 }

@@ -404,6 +404,30 @@ extension EditorSessionTests {
         XCTAssertEqual(session.snapshot.note.pageIDs,note.note.pageIDs)
         XCTAssertEqual(session.snapshot.pages[0].content,saved)
     }
+    // A move or a small pull of a picture leaves an autosave behind. A look chosen while that save runs waits for it; it used to be refused with "Saving".
+    func testALookChosenWhileAFrameIsSavedWaitsForTheSave() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let assets=await store.assets,note=try await store.createNote(title:"Look during a save",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        try await session.importImage(try BoardPNGTests.picture(width:300,height:200))
+        var moved=session.activeContent;moved.images[0].frame.x+=8;session.setDraft(moved,pageID:session.activePageID)
+        let before=moved.images[0]
+        let held=AsyncStream<Void>.makeStream(),release=DispatchSemaphore(value:0)
+        let holder=Task.detached {await assets.holdForSyncTest(started:held.continuation,release:release)}
+        var hi=held.stream.makeAsyncIterator();_ = await hi.next()
+        defer {release.signal()}
+        let saving=AsyncStream<Void>.makeStream()
+        withObservationTracking { _=session.busy } onChange: {saving.continuation.yield()}
+        let save=Task {try await session.flush()}
+        var si=saving.stream.makeAsyncIterator();_ = await si.next()
+        XCTAssertTrue(session.busy)
+        let format=Task {try await session.formatImage(before.id,style:PictureStyle(shadow:.soft))}
+        // The look reaches its wait while the asset actor still holds the save.
+        await Task.yield()
+        release.signal();await holder.value;try await save.value
+        let done=try await format.value,after=try XCTUnwrap(session.activeContent.images.first)
+        XCTAssertEqual(done?.hash,after.assetHash);XCTAssertEqual(after.frame.width,before.frame.width+24,"The soft shadow has its room")
+        try await session.undo();XCTAssertEqual(session.activeContent.images.first,before,"The move stays a step of undo of its own")
+    }
 }
 
 extension EditorSessionTests {
@@ -741,6 +765,14 @@ extension EditorSessionTests {
         XCTAssertEqual(session.snapshot,note)
         XCTAssertTrue(session.draftLeases.isEmpty)
     }
+    // The mode button and menu read the eraser first; a note gone while erasing must show Lesen there.
+    func testANoteGoneWhileErasingReadsWithoutTheEraser() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Erased away",contents:[PageContent()])
+        let session=EditorSession(store:store,snapshot:note);try await session.setMode(.drawing);session.erasing=true
+        try await store.trash(noteID:note.note.id);try await session.refresh()
+        XCTAssertTrue(session.isUnavailable);XCTAssertEqual(session.mode,.reading);XCTAssertFalse(session.erasing)
+    }
     func testRefreshKeepsInputAfterWholeNoteDeletionInEmergencyPackage() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store=try await NotebookStore.open(root:root.appendingPathComponent("source"))
@@ -780,7 +812,7 @@ extension EditorSessionTests {
         let note=try await initial.createNote(title:"Hosted refresh",contents:[a,b])
         var preferences=await initial.preferences();preferences.lastPageID=note.pages[1].id;try await initial.savePreferences(preferences)
         let defaults=try XCTUnwrap(UserDefaults(suiteName:UUID().uuidString));defaults.set("last",forKey:"startup")
-        let model=LibraryModel(root:root,widgetPublisher:WidgetSnapshotPublisher(directory:nil,reload:{}),widgetDefaults:defaults)
+        let model=LibraryModel(root:root)
         let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap {$0 as? UIWindowScene}.first)
         let window=UIWindow(windowScene:scene),host=UIHostingController(rootView:NotebookView(library:model).defaultAppStorage(defaults))
         window.rootViewController=host;window.makeKeyAndVisible();defer {window.isHidden=true}
@@ -804,4 +836,338 @@ extension EditorSessionTests {
 
 private extension NotebookStore {
     func holdForRefreshTest(started:AsyncStream<Void>.Continuation,release:DispatchSemaphore) {started.yield();release.wait()}
+}
+
+extension EditorSessionTests {
+    func testInsertedPageContinuesActivePageStyle() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.version=2;content.style.paper="classic";content.style.ink="blue";content.style.fontSize=24;content.style.ruling="grid"
+        let note=try await store.createNote(title:"Style",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        try await session.insert(templates:[session.activeContent.template],after:session.activePageID)
+        let inserted=try XCTUnwrap(session.snapshot.pages.first {$0.id == session.snapshot.note.pageIDs[1]})
+        XCTAssertEqual(inserted.content.style,content.style);XCTAssertTrue(inserted.content.textBlocks.isEmpty)
+        // A template with printed text cannot carry a paper ruling; the rest of the style still continues.
+        var printed=TemplateInstance();printed.definitionID="journal.goals"
+        XCTAssertFalse(printed.supportsPaperRuling)
+        try await session.insert(templates:[printed],after:session.activePageID)
+        let second=try XCTUnwrap(session.snapshot.pages.first {$0.id == session.snapshot.note.pageIDs[1]})
+        XCTAssertNil(second.content.style.ruling);XCTAssertEqual(second.content.style.paper,"classic");XCTAssertEqual(second.content.style.fontSize,24)
+    }
+}
+
+extension EditorSessionTests {
+    func testRemovingTheActivePageShowsItsNeighbourNotPageOne() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Remove",contents:Array(repeating:PageContent(),count:12)),session=EditorSession(store:store,snapshot:note)
+        let ids=note.note.pageIDs
+        session.select(pageID:ids[8]);try await session.remove(pageID:ids[8])
+        XCTAssertEqual(session.snapshot.note.pageIDs.count,11);XCTAssertEqual(session.activePageID,ids[7])
+        // Undoing an insertion while the inserted page is open returns to the page it was inserted after.
+        try await session.insert(templates:[session.activeContent.template],after:session.activePageID)
+        let inserted=try XCTUnwrap(session.snapshot.note.pageIDs.first {!ids.contains($0)})
+        session.select(pageID:inserted);try await session.undo()
+        XCTAssertEqual(session.activePageID,ids[7])
+        session.select(pageID:ids[0]);try await session.remove(pageID:ids[0])
+        XCTAssertEqual(session.activePageID,ids[1],"the first page has no page before it")
+    }
+    func testMovedPageTakesTheTargetsPlaceAndEachMoveIsOneUndoStep() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Move",contents:Array(repeating:PageContent(),count:4)),session=EditorSession(store:store,snapshot:note)
+        let other=try await store.createNote(title:"Other",contents:[PageContent()])
+        let ids=note.note.pageIDs,heads=note.pages.map(\.currentRevisionID)
+        try await session.move(pageID:ids[0],to:other.pages[0].id);try await session.move(pageID:ids[0],to:ids[0])
+        XCTAssertFalse(session.canUndo,"a target outside the note changes nothing");XCTAssertEqual(session.snapshot.note.pageIDs,ids)
+        session.select(pageID:ids[1])
+        try await session.move(pageID:ids[1],to:ids[3]);XCTAssertEqual(session.snapshot.note.pageIDs,[ids[0],ids[2],ids[3],ids[1]])
+        try await session.move(pageID:ids[3],to:ids[0]);XCTAssertEqual(session.snapshot.note.pageIDs,[ids[3],ids[0],ids[2],ids[1]])
+        XCTAssertEqual(session.activePageID,ids[1],"the open page stays open where it went")
+        try await session.undo();XCTAssertEqual(session.snapshot.note.pageIDs,[ids[0],ids[2],ids[3],ids[1]])
+        try await session.undo();XCTAssertEqual(session.snapshot.note.pageIDs,ids);XCTAssertFalse(session.canUndo)
+        try await session.redo();try await session.redo();XCTAssertEqual(session.snapshot.note.pageIDs,[ids[3],ids[0],ids[2],ids[1]])
+        let stored=try await store.openNote(id:note.note.id)
+        XCTAssertEqual(stored.note.pageIDs,session.snapshot.note.pageIDs);XCTAssertEqual(stored.pages.map(\.orderKey),[0,1,2,3])
+        XCTAssertEqual(Set(stored.pages.map(\.currentRevisionID)),Set(heads),"moving writes no new revision")
+    }
+    func testUndoRestoresARemovedPageAndAMoveInExactOrder() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Remove and move",contents:Array(repeating:PageContent(),count:4)),session=EditorSession(store:store,snapshot:note)
+        let ids=note.note.pageIDs
+        try await session.setBookmark(pageID:ids[1],value:true)
+        try await session.remove(pageID:ids[1]);try await session.move(pageID:ids[3],to:ids[0])
+        XCTAssertEqual(session.snapshot.note.pageIDs,[ids[3],ids[0],ids[2]])
+        let bookmarked=try await store.bookmarkedPageIDs();XCTAssertFalse(bookmarked.contains(ids[1]))
+        try await session.undo();try await session.undo()
+        XCTAssertEqual(session.snapshot.note.pageIDs,ids)
+        let restored=try await store.bookmarkedPageIDs();XCTAssertEqual(restored,[ids[1]],"the removed page comes back as itself, with its bookmark")
+        try await session.redo();try await session.redo();XCTAssertEqual(session.snapshot.note.pageIDs,[ids[3],ids[0],ids[2]])
+        let single=try await store.createNote(title:"Single",contents:[PageContent()]),alone=EditorSession(store:store,snapshot:single)
+        do { try await alone.remove(pageID:single.pages[0].id);XCTFail("last page removed") } catch { XCTAssertEqual(error as? NotebookError,.lastPage) }
+        XCTAssertFalse(alone.canUndo);XCTAssertEqual(alone.snapshot.note.pageIDs,single.note.pageIDs)
+    }
+    func testSelectedImageCanBeRemovedWithoutClearingThePage() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let photo=UIGraphicsImageRenderer(size:CGSize(width:40,height:30),format:format).image {UIColor.systemTeal.setFill();$0.fill(CGRect(x:0,y:0,width:40,height:30))}
+        let imported=try await ImageImportService(assets:store.assets).importData(photo.pngData()!)
+        func element(_ x: Double) -> ImageElement {var image=ImageElement(frame:.init(x:x,y:300,width:120,height:90),assetHash:imported.assetHash,altText:"");image.previewAssetHash=imported.previewAssetHash;return image}
+        var content=PageContent();content.version=2;content.textBlocks=[TextBlock(text:"bleibt")];content.images=[element(80),element(300)]
+        let note=try await store.createNote(title:"Images",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        session.selectedElementID=content.images[0].id;session.removeSelectedImage()
+        XCTAssertEqual(session.activeContent.images.map(\.id),[content.images[1].id]);XCTAssertEqual(session.activeContent.textBlocks.map(\.text),["bleibt"])
+        XCTAssertNil(session.selectedElementID)
+        try await session.flush();try await session.undo()
+        XCTAssertEqual(session.activeContent.images.count,2)
+    }
+}
+
+extension EditorSessionTests {
+    func testASmallPictureKeepsItsSizeAndALargeOneIsFittedToThePage() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Bilder",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        func picture(_ width: CGFloat,_ height: CGFloat) -> Data { UIGraphicsImageRenderer(size:CGSize(width:width,height:height),format:format).image {UIColor.systemTeal.setFill();$0.fill(CGRect(x:0,y:0,width:width,height:height))}.pngData()! }
+        try await session.importImage(picture(64,64));try await session.importImage(picture(1824,1200))
+        let frames=session.activeContent.images.map(\.frame)
+        XCTAssertEqual(frames[0].width,64,accuracy:0.01);XCTAssertEqual(frames[0].height,64,accuracy:0.01)
+        XCTAssertEqual(frames[1].width,608,accuracy:0.01);XCTAssertEqual(frames[1].height,400,accuracy:0.01)
+    }
+}
+
+
+// Feedback on Build 20: a date per page, and away again. It is typed text on the first free line, so every build shows, syncs and exports it.
+extension EditorSessionTests {
+    private func written(_ text: String,in region: WritingRegion,line: Int=0) -> TextBlock {
+        var block=TextBlock(text:text,frame:.init(x:region.frame.x,y:region.frame.y+region.baselines[line]-region.baselines[0],width:region.frame.width,height:region.frame.y+region.frame.height-(region.frame.y+region.baselines[line]-region.baselines[0])))
+        block.fontSize=30;block.ink="black";block.writingRegionID=region.id;block.baselineIndex=line;return block
+    }
+    private func picture(_ frame: PageRect) -> ImageElement { ImageElement(frame:frame,assetHash:String(repeating:"a",count:64),altText:"") }
+    func testAddDateOnAnEmptyPageIsOneUndoStepAndRemoveDateTakesItAway() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Date",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        let today=Date.now.formatted(date:.long,time:.omitted),region=note.pages[0].content.template.writingRegions[0]
+        try await session.insertDate(today)
+        let block=try XCTUnwrap(session.snapshot.pages[0].content.textBlocks.first)
+        XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.count,1);XCTAssertEqual(block.text,today)
+        XCTAssertEqual(block.baselineIndex,0);XCTAssertEqual(block.writingRegionID,region.id);XCTAssertEqual(block.frame.y,region.frame.y)
+        XCTAssertNoThrow(try session.snapshot.pages[0].content.validate());XCTAssertNotNil(session.undated(session.activeContent))
+        try await session.undo();XCTAssertTrue(session.snapshot.pages[0].content.textBlocks.isEmpty);XCTAssertFalse(session.canUndo)
+        try await session.redo();try await session.removeDate()
+        XCTAssertTrue(session.snapshot.pages[0].content.textBlocks.isEmpty);XCTAssertNil(session.undated(session.activeContent))
+        try await session.undo();XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.first?.text,today)
+    }
+    func testAddDateAboveTheFirstWrittenLineAndAwayAgain() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.prepareForEditing();content.textBlocks=[written("Milk\nBread",in:content.template.writingRegions[0])]
+        let note=try await store.createNote(title:"Written",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        let today=Date.now.formatted(date:.long,time:.omitted),id=content.textBlocks[0].id,shift=(today+"\n").utf16.count
+        // The caret after "Milk" stays after "Milk" while the date line comes and goes above it, and Undo puts it back there as well.
+        try await session.setMode(.typing);session.selectedElementID=id
+        session.textSelection = .init(pageID:session.activePageID,blockID:id,range:NSRange(location:4,length:0))
+        try await session.insertDate(today)
+        XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.map(\.text),[today+"\nMilk\nBread"])
+        XCTAssertEqual(session.pendingTextSelection?.range,NSRange(location:4+shift,length:0));XCTAssertEqual(session.pendingTextSelection?.blockID,id)
+        try await session.removeDate();XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.map(\.text),["Milk\nBread"])
+        XCTAssertEqual(session.pendingTextSelection?.range,NSRange(location:4,length:0))
+        try await session.undo();XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.map(\.text),[today+"\nMilk\nBread"])
+        XCTAssertEqual(session.pendingTextSelection?.range,NSRange(location:4+shift,length:0))
+        try await session.undo();XCTAssertEqual(session.snapshot.pages[0].content,note.pages[0].content)
+        XCTAssertEqual(session.pendingTextSelection?.range,NSRange(location:4,length:0))
+    }
+    // The date never pushes the user's own text onto a new page: a full page takes none, and Add is greyed out.
+    func testAFullPageTakesNoDate() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.prepareForEditing();let region=content.template.writingRegions[0]
+        content.textBlocks=[written((1...region.baselines.count).map { "Line \($0)" }.joined(separator:"\n"),in:region)]
+        let note=try await store.createNote(title:"Full",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        XCTAssertNil(session.dated(content,with:Date.now.formatted(date:.long,time:.omitted)))
+        try await session.insertDate(Date.now.formatted(date:.long,time:.omitted))
+        XCTAssertEqual(session.snapshot.note.pageIDs,note.note.pageIDs);XCTAssertEqual(session.snapshot.pages[0].content,note.pages[0].content);XCTAssertFalse(session.canUndo)
+    }
+    func testTheDateGoesBelowAPictureAtTheTopOfThePage() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Picture",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        var content=PageContent();content.prepareForEditing();content.images=[picture(.init(x:56,y:64,width:400,height:300))]
+        let region=content.template.writingRegions[0],clear=364+PageCanvasController.lineHeadroom
+        let line=try XCTUnwrap(region.baselines.firstIndex { $0>=clear })
+        let block=try XCTUnwrap(session.dated(content,with:"18. November 2026")?.textBlocks.first)
+        XCTAssertEqual(block.baselineIndex,line);XCTAssertEqual(block.frame.y,region.frame.y+region.baselines[line]-region.baselines[0])
+        // Text written on the first line before the picture was laid over it keeps its line; its block now ends where the date begins.
+        content.textBlocks=[written("Hallo",in:region)]
+        let dated=try XCTUnwrap(session.dated(content,with:"18. November 2026"))
+        XCTAssertEqual(dated.textBlocks.map(\.text),["Hallo","18. November 2026"]);XCTAssertEqual(dated.textBlocks[1].baselineIndex,line)
+        XCTAssertEqual(dated.textBlocks[0].frame.y+dated.textBlocks[0].frame.height,dated.textBlocks[1].frame.y)
+        XCTAssertEqual(session.undated(dated),content,"Remove gives the text above its room back")
+        // A picture at the right edge spans the date's line as well.
+        content.textBlocks=[];content.images=[picture(.init(x:400,y:64,width:264,height:300))]
+        XCTAssertEqual(session.dated(content,with:"18. November 2026")?.textBlocks.first?.baselineIndex,line)
+    }
+    // Feedback on Build 24: on a PDF page the date was greyed out. Where the picture leaves no line it goes on the first line, drawn over the picture.
+    func testAPDFPageTakesTheDateOverThePictureWhereNoLineIsFree() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"PDF",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note),today=Date.now.formatted(date:.long,time:.omitted)
+        func page(_ size: CGSize,_ layout: PDFPages.Layout) throws -> PageContent {
+            var content=PageContent();content.template=try TemplateCatalog.builtIn().instantiate(id:layout == .withNotes ? "meetingbook.lined" : "meetingbook.blank",configuration:TemplateConfiguration())[0];content.prepareForEditing()
+            let frame=PDFPages.placement(of:size,in:layout).frame;content.images=[picture(.init(x:frame.minX,y:frame.minY,width:frame.width,height:frame.height))]
+            // A reMarkable PDF brings its handwriting as a second picture above the page.
+            content.images.append(ImageElement(frame:content.images[0].frame,zIndex:1,assetHash:content.images[0].assetHash,altText:""));return content
+        }
+        let tall=CGSize(width:595,height:842),wide=CGSize(width:842,height:595),slide=CGSize(width:960,height:540)
+        // A black PDF page: the date must still read, on the live page, on the leaf that turns and in the export, which all draw through TextBlockView.
+        var black=PageRenderer.Resources();black.images[String(repeating:"a",count:64)]=UIGraphicsImageRenderer(size:CGSize(width:8,height:8)).image { UIColor.black.setFill();$0.fill(CGRect(x:0,y:0,width:8,height:8)) }
+        for (size,layout) in [(tall,PDFPages.Layout.wholePage),(wide,.wholePage),(slide,.wholePage),(tall,.withNotes)] {
+            let content=try page(size,layout),region=try XCTUnwrap(content.template.writingRegions.min { $0.frame.y<$1.frame.y })
+            XCTAssertTrue(EditorSession.pictured(content))
+            let dated=try XCTUnwrap(session.dated(content,with:today),"\(size) \(layout)"),block=try XCTUnwrap(dated.textBlocks.first)
+            XCTAssertEqual(block.text,today);XCTAssertEqual(block.writingRegionID,region.id);XCTAssertEqual(block.baselineIndex,0)
+            XCTAssertTrue(dated.images.allSatisfy { $0.zIndex<block.zIndex },"drawn above the picture")
+            XCTAssertNoThrow(try dated.validate());XCTAssertEqual(try TextBlockView.paginate(block:block,content:dated,versions:[]).count,1)
+            XCTAssertNil(session.dated(dated,with:today),"no second date");XCTAssertEqual(session.undated(dated),content)
+            // Moved to another line by a finger in Select mode, it is still the page's date: Add writes no second one and Remove takes it.
+            var moved=dated;moved.textBlocks[0].frame.y += region.baselines[3]-region.baselines[0];moved.textBlocks[0].baselineIndex=3
+            XCTAssertNil(session.dated(moved,with:today),"\(size) \(layout): no second date beside a moved one");XCTAssertEqual(session.undated(moved)?.textBlocks.count,0,"\(size) \(layout)")
+            let view=TextBlockView(block:block,content:dated,versions:[])
+            XCTAssertNotNil(view.textStorage.attribute(.backgroundColor,at:0,effectiveRange:nil),"paper behind the letters")
+            // Only the date's own line: text typed under it has none.
+            view.selectedRange=NSRange(location:0,length:0);view.selectedRange=NSRange(location:(today as NSString).length,length:0);view.insertText("\nNotiz")
+            XCTAssertEqual(view.text,today+"\nNotiz");XCTAssertNil(view.textStorage.attribute(.backgroundColor,at:view.textStorage.length-1,effectiveRange:nil),"\(size) \(layout)")
+            var notes=block;notes.text=today+"\nNotiz"
+            XCTAssertNil(TextBlockView(block:notes,content:dated,versions:[]).textStorage.attribute(.backgroundColor,at:(notes.text as NSString).length-1,effectiveRange:nil))
+            let shot=try XCTUnwrap(PageRenderer.image(dated,resources:black).cgImage)
+            var pixels=[UInt8](repeating:0,count:720*1000*4)
+            pixels.withUnsafeMutableBytes { CGContext(data:$0.baseAddress,width:720,height:1000,bitsPerComponent:8,bytesPerRow:2880,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(shot,in:CGRect(x:0,y:0,width:720,height:1000)) }
+            let x=Int(max(block.frame.x,content.images[0].frame.x))+1,y=Int(region.baselines[0])
+            let light=(y-20..<y-2).flatMap { row in (x..<x+150).map { pixels[(row*720+$0)*4] } }.filter { $0>200 }.count
+            XCTAssertGreaterThan(light,500,"\(size) \(layout): the paper shows behind the date on the black page")
+        }
+        // A date written on the first line before the PDF page was laid over it is out of sight: it is no date to remove, the new one goes below it over the picture, and Remove gives it its room back.
+        var hidden=try page(tall,.wholePage);let first=try XCTUnwrap(hidden.template.writingRegions.min { $0.frame.y<$1.frame.y })
+        hidden.images=hidden.images.map { var image=$0;image.zIndex+=1;return image };hidden.textBlocks=[written(today,in:first)]
+        XCTAssertNil(session.undated(hidden),"hidden text is no date")
+        let over=try XCTUnwrap(session.dated(hidden,with:today))
+        XCTAssertEqual(over.textBlocks.map(\.text),[today,today]);XCTAssertEqual(over.textBlocks[1].baselineIndex,1);XCTAssertTrue(over.images.allSatisfy { $0.zIndex<over.textBlocks[1].zIndex })
+        XCTAssertEqual(session.undated(over),hidden)
+        // Notes typed over a PDF page look as before; only the date gets the paper behind it.
+        var typed=written("Notiz",in:first);typed.zIndex=9;hidden.textBlocks=[typed]
+        XCTAssertNil(TextBlockView(block:typed,content:hidden,versions:[]).textStorage.attribute(.backgroundColor,at:0,effectiveRange:nil))
+        // Made smaller by its grips, the PDF page frees lines; the date still over it keeps the paper behind it.
+        var shrunk=try XCTUnwrap(session.dated(try page(tall,.wholePage),with:today))
+        shrunk.images=shrunk.images.map { var image=$0;image.frame = .init(x:image.frame.x,y:image.frame.y,width:image.frame.width/2,height:image.frame.height/2);return image }
+        XCTAssertFalse(EditorSession.pictured(shrunk))
+        XCTAssertNotNil(TextBlockView(block:try XCTUnwrap(shrunk.textBlocks.first),content:shrunk,versions:[]).textStorage.attribute(.backgroundColor,at:0,effectiveRange:nil))
+        // Where a line is free below the sheet, the date still goes there.
+        let below=try XCTUnwrap(session.dated(try page(wide,.withNotes),with:today)?.textBlocks.first)
+        XCTAssertGreaterThan(below.frame.y,PDFPages.placement(of:wide,in:.withNotes).frame.maxY)
+        // A full page with a picture still takes none: the first line holds text.
+        var full=PageContent();full.prepareForEditing();let region=full.template.writingRegions[0]
+        full.textBlocks=[written((1...region.baselines.count).map { "Line \($0)" }.joined(separator:"\n"),in:region)];full.images=[picture(.init(x:56,y:64,width:400,height:300))]
+        XCTAssertNil(session.dated(full,with:today));XCTAssertNil(session.undated(full))
+    }
+    func testAddDateOnAPagePaintedOverByAPictureIsSavedAndRemoved() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let data=UIGraphicsImageRenderer(size:CGSize(width:60,height:80)).pngData { context in UIColor.gray.setFill();context.fill(CGRect(x:0,y:0,width:60,height:80)) }
+        let stored=try await ImageImportService(assets:store.assets).importData(data)
+        var image=ImageElement(frame:.init(x:48,y:0,width:624,height:1000),assetHash:stored.assetHash,altText:"PDF page 1");image.previewAssetHash=stored.previewAssetHash
+        var content=PageContent();content.prepareForEditing();content.images=[image]
+        let note=try await store.createNote(title:"Slides",contents:[content]),session=EditorSession(store:store,snapshot:note),today=Date.now.formatted(date:.long,time:.omitted)
+        try await session.insertDate(today)
+        XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.map(\.text),[today]);XCTAssertEqual(session.snapshot.pages[0].content.images,note.pages[0].content.images)
+        try await session.undo();XCTAssertEqual(session.snapshot.pages[0].content,note.pages[0].content,"Undo takes the date away in one step");XCTAssertFalse(session.canUndo)
+        try await session.redo();XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.map(\.text),[today])
+        try await session.removeDate();XCTAssertEqual(session.snapshot.pages[0].content,note.pages[0].content)
+        try await session.undo();XCTAssertEqual(session.snapshot.pages[0].content.textBlocks.map(\.text),[today])
+    }
+    // A page with a free line keeps the rule of Build 24: the date never goes over a picture there.
+    func testAPageWithAFreeLineNeverTakesTheDateOverAPicture() async throws {
+        let session=try await dateSession(),today=Date.now.formatted(date:.long,time:.omitted)
+        var content=PageContent();content.prepareForEditing();content.images=[picture(.init(x:56,y:64,width:400,height:300))]
+        let region=content.template.writingRegions[0],free=try XCTUnwrap(region.baselines.firstIndex { $0>=364+PageCanvasController.lineHeadroom })
+        XCTAssertFalse(EditorSession.pictured(content))
+        let dated=try XCTUnwrap(session.dated(content,with:today)),block=try XCTUnwrap(dated.textBlocks.first)
+        XCTAssertEqual(block.baselineIndex,free);XCTAssertEqual(session.undated(dated),content)
+        XCTAssertNil(TextBlockView(block:block,content:dated,versions:[]).textStorage.attribute(.backgroundColor,at:0,effectiveRange:nil),"the date on a page with lines has no paper behind it")
+        // Lines below the picture all written: no date, not even over the picture.
+        content.textBlocks=[written((free..<region.baselines.count).map { "Line \($0)" }.joined(separator:"\n"),in:region,line:free)]
+        XCTAssertNil(session.dated(content,with:today));XCTAssertNil(session.undated(content))
+        // A date he typed himself on the first line, beside a photo at the top right, is his text: Remove leaves it and the menu offers Add.
+        var own=written(today,in:region);own.zIndex=1;content.textBlocks=[own];content.images=[picture(.init(x:400,y:64,width:264,height:300))]
+        XCTAssertFalse(EditorSession.pictured(content));XCTAssertNil(session.undated(content));XCTAssertNotNil(session.dated(content,with:today))
+    }
+    func testAWrittenOneLineFieldPassesTheDateToTheNextRegion() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.template=try TemplateCatalog.builtIn().instantiate(id:"journal.meeting_notes",configuration:TemplateConfiguration())[0];content.prepareForEditing()
+        let note=try await store.createNote(title:"Meeting",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        let regions=content.template.writingRegions.sorted { $0.frame.y<$1.frame.y },today=Date.now.formatted(date:.long,time:.omitted)
+        try await session.insertDate(today)
+        let block=try XCTUnwrap(session.snapshot.pages[0].content.textBlocks.first)
+        XCTAssertEqual(session.snapshot.note.pageIDs.count,1);XCTAssertEqual(block.text,today)
+        XCTAssertTrue(["Datum","Date"].contains(regions[0].label ?? ""),String(describing:regions[0].label));XCTAssertEqual(block.writingRegionID,regions[0].id)
+        var filled=content;filled.textBlocks=[written("Montag",in:regions[0])]
+        let next=try XCTUnwrap(session.dated(filled,with:today)?.textBlocks.last)
+        XCTAssertEqual(next.text,today);XCTAssertNotEqual(next.writingRegionID,regions[0].id)
+    }
+    func testOnlyALineThatIsALongDateCountsAsTheDate() {
+        let de=Locale(identifier:"de_DE"),en=Locale(identifier:"en_US")
+        XCTAssertTrue(EditorSession.isDate("18. November 2026",locale:de));XCTAssertTrue(EditorSession.isDate("November 18, 2026",locale:en))
+        for line in ["Milk","2026","18.11.2026","18. November","Heute 18. November 2026"] { XCTAssertFalse(EditorSession.isDate(Substring(line),locale:de),line) }
+    }
+    // The date shows in a handwriting font of one's own, which holds only the characters of FontCoverage.
+    func testEveryMonthOfTheGermanAndEnglishDateLiesWithinTheHandwritingCoverage() throws {
+        var calendar=Calendar(identifier:.gregorian);calendar.timeZone=TimeZone(identifier:"Europe/Berlin")!
+        for identifier in ["de_DE","en_US","de_CH","en_GB"] {
+            let style=Date.FormatStyle(date:.long,time:.omitted,locale:Locale(identifier:identifier),calendar:calendar,timeZone:calendar.timeZone)
+            for month in 1...12 {
+                let text=try XCTUnwrap(calendar.date(from:DateComponents(year:2026,month:month,day:28))).formatted(style)
+                XCTAssertTrue(text.unicodeScalars.allSatisfy { FontCoverage.required.contains($0.value) },"\(identifier): \(text)")
+                XCTAssertTrue(EditorSession.isDate(Substring(text),locale:Locale(identifier:identifier)),text)
+            }
+        }
+    }
+    private func line(_ line: Int,of region: WritingRegion) -> Double { region.frame.y+region.baselines[line]-region.baselines[0] }
+    private func dateSession() async throws -> EditorSession {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        return EditorSession(store:store,snapshot:try await store.createNote(title:"Date",contents:[PageContent()]))
+    }
+    // A date the user writes further down is his own text: Remove leaves it alone and Add stays on offer.
+    func testRemoveDateTakesOnlyTheLineAddDateWritesTo() async throws {
+        let session=try await dateSession(),today=Date.now.formatted(date:.long,time:.omitted)
+        var content=PageContent();content.prepareForEditing();let region=content.template.writingRegions[0]
+        var milk=written("Milk",in:region);milk.frame.height=line(5,of:region)-milk.frame.y
+        content.textBlocks=[milk,written(Date.now.addingTimeInterval(13*86400).formatted(date:.long,time:.omitted)+"\nBericht",in:region,line:5)]
+        XCTAssertNil(session.undated(content))
+        let dated=try XCTUnwrap(session.dated(content,with:today))
+        XCTAssertEqual(dated.textBlocks[0].text,today+"\nMilk");XCTAssertEqual(session.undated(dated),content)
+    }
+    // The date goes above a block's text only where it keeps to one row and the text still fits; otherwise it takes the next free line, and Remove finds it there.
+    func testTheDateNeverWrapsInANarrowBlockNorPushesTextOnward() async throws {
+        let session=try await dateSession(),today=Date.now.formatted(date:.long,time:.omitted)
+        var content=PageContent();content.prepareForEditing();let region=content.template.writingRegions[0]
+        var narrow=written("Thema",in:region);narrow.frame.x=region.frame.x+region.frame.width-120;narrow.frame.width=120;content.textBlocks=[narrow]
+        var dated=try XCTUnwrap(session.dated(content,with:today))
+        XCTAssertEqual(dated.textBlocks.map(\.text),["Thema",today]);XCTAssertEqual(dated.textBlocks[1].baselineIndex,1);XCTAssertEqual(session.undated(dated),content)
+        // A one-line block with the next block right below it would send "Thema" to a new page; the date goes above the roomier block below instead.
+        var thema=written("Thema",in:region);thema.frame.height=line(1,of:region)-thema.frame.y
+        content.textBlocks=[thema,written("Agenda",in:region,line:1)]
+        dated=try XCTUnwrap(session.dated(content,with:today))
+        XCTAssertEqual(dated.textBlocks.map(\.text),["Thema",today+"\nAgenda"]);XCTAssertEqual(session.undated(dated),content)
+    }
+    // The date block ends with its own region, not at a block in the region below it.
+    func testTheDateBlockStaysInsideItsRegion() async throws {
+        let session=try await dateSession()
+        var content=PageContent();content.template.writingRegions=[WritingRegion(frame:.init(x:56,y:64,width:608,height:200),baselines:[104,144,184,224,264]),WritingRegion(frame:.init(x:56,y:400,width:608,height:536),baselines:Array(stride(from:440.0,through:904,by:40)))]
+        content.prepareForEditing();content.textBlocks=[written("Body",in:content.template.writingRegions[1])]
+        let block=try XCTUnwrap(session.dated(content,with:"18. November 2026")?.textBlocks.last)
+        XCTAssertEqual(block.writingRegionID,content.template.writingRegions[0].id);XCTAssertEqual(block.frame.y+block.frame.height,264)
+    }
+    func testTheDateWaitsForAnOpenCompositionAndLeavesAnUnavailablePage() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.prepareForEditing();content.textBlocks=[written("Tea",in:content.template.writingRegions[0])]
+        let note=try await store.createNote(title:"Marked",contents:[content]),session=EditorSession(store:store,snapshot:note);try await session.setMode(.typing)
+        var marked=content;marked.textBlocks[0].text="Teaか";session.setDraft(marked,pageID:session.activePageID,markedText:true)
+        do { try await session.insertDate("18. November 2026");XCTFail("date during a composition") } catch { XCTAssertEqual(error as? NotebookError,.revisionConflict) }
+        do { try await session.removeDate();XCTFail("removal during a composition") } catch { XCTAssertEqual(error as? NotebookError,.revisionConflict) }
+        XCTAssertEqual(session.activeContent,marked);XCTAssertEqual(session.snapshot,note)
+        let gone=try await dateSession();try await gone.store.trash(noteID:gone.snapshot.note.id);try await gone.refresh()
+        XCTAssertTrue(gone.isUnavailable)
+        try await gone.insertDate("18. November 2026");XCTAssertTrue(gone.activeContent.textBlocks.isEmpty)
+    }
 }

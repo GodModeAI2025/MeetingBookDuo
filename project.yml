@@ -26,8 +26,6 @@ targets:
       - path: MeetingBook/Resources/Localizable.xcstrings
         buildPhase: resources
     dependencies:
-      - target: MeetingBookWidget
-        embed: true
       - package: MeetingBookCore
       - package: ZIPFoundation
     settings:
@@ -44,27 +42,9 @@ targets:
         Release:
           CODE_SIGN_STYLE: Manual
           CODE_SIGN_IDENTITY: D4DFA190F421FBA93DC1D18399311D36C0878DF2
-          PROVISIONING_PROFILE_SPECIFIER: 6d0b8bec-7a13-4cd0-b974-485aef5b2ef1
+          PROVISIONING_PROFILE_SPECIFIER: 2e500c60-4d36-4b6f-88de-ca722a4edb2d
           MEETINGBOOK_CLOUDKIT_ENVIRONMENT: production
           MEETINGBOOK_CLOUDKIT_ENTITLEMENT_ENVIRONMENT: Production
-  MeetingBookWidget:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: Shared
-      - path: MeetingBookWidget
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: de.meetingbook.app.widget
-        INFOPLIST_FILE: MeetingBookWidget/Info.plist
-        CODE_SIGN_ENTITLEMENTS: MeetingBookWidget/MeetingBookWidget.entitlements
-        APPLICATION_EXTENSION_API_ONLY: YES
-        SKIP_INSTALL: YES
-      configs:
-        Release:
-          CODE_SIGN_STYLE: Manual
-          CODE_SIGN_IDENTITY: D4DFA190F421FBA93DC1D18399311D36C0878DF2
-          PROVISIONING_PROFILE_SPECIFIER: ad0edb85-4ba6-4c58-9583-513443bdb976
   MeetingBookTests:
     type: bundle.unit-test
     platform: iOS

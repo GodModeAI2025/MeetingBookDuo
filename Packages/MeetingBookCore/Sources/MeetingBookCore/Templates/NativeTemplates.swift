@@ -34,15 +34,27 @@ enum NativeTemplates {
         var output:[TemplateInstance]=[]
         let id=entry.id
         if id.hasPrefix("tool.") { return try tool(entry,config) }
-        for _ in 0..<config.count {
+        let step:(Calendar.Component,Int)? = id.hasPrefix("planner.day_") ? (.day,1):id.hasPrefix("planner.week_") ? (.day,7):["planner.month","planner.habits","planner.budget"].contains(id) ? (.month,1):id=="planner.year" ? (.year,1):nil
+        for i in 0..<config.count {
             try Task.checkCancellation()
-            var layout=TemplateLayout(id:id,title:entry.title(locale:config.locale),variant:config.variant ?? "default",config:config)
+            var c=config
+            if let step,i>0 {
+                // Offsets from the first date, so a month page started on the 31st does not drift to the 28th.
+                let d=CalendarLayout.calendar.dateComponents([.year,.month,.day],from:CalendarLayout.calendar.date(byAdding:step.0,value:step.1*i,to:try CalendarLayout.date(year:config.year,month:config.month,day:config.day))!)
+                c.year=d.year!;c.month=d.month!;c.day=d.day!
+            }
+            // A month of habits or a budget is worthless without its month, a year overview without its year.
+            let title=entry.title(locale:c.locale)+(["planner.habits","planner.budget"].contains(id) ? " · "+CalendarLayout.monthName(c.month,locale:c.locale)+" \(c.year)":id=="planner.year" ? " \(c.year)":"")
+            var layout=TemplateLayout(id:id,title:title,variant:c.variant ?? "default",config:c)
             if id=="planner.year" {
                 for month in 1...12 {let i=month-1;layout.smallCalendar(month:month,x:56+Double(i%3)*202.6,y:112+Double(i/3)*195,width:190,height:183)}
                 output.append(layout.page)
-                let holidays=try holidayBlocks(config)
-                if !holidays.isEmpty {var details=TemplateLayout(id:id,title:entry.title(locale:config.locale),variant:"holiday-reference",config:config);output += try details.resolve(holidays)}
-            } else {output += try layout.resolve((try planner(id,config))+(entry.isDated ? try holidayBlocks(config,month:config.month):[]))}
+                let holidays=try holidayBlocks(c)
+                if !holidays.isEmpty {var details=TemplateLayout(id:id,title:title,variant:"holiday-reference",config:c);output += try details.resolve(holidays)}
+            } else {
+                let days=id.hasPrefix("planner.week_") ? try CalendarLayout.weekDates(year:c.year,month:c.month,day:c.day,mondayFirst:c.mondayFirst):id.hasPrefix("planner.day_") ? [try CalendarLayout.date(year:c.year,month:c.month,day:c.day)]:[]
+                output += try layout.resolve((try planner(id,c))+(entry.isDated ? try holidayBlocks(c,month:c.month,days:days):[]))
+            }
             guard output.count<=5000 else {throw NotebookError.invalidModel}
         };return output
     }
@@ -56,7 +68,8 @@ enum NativeTemplates {
         let ordered=c.mondayFirst ? wd:[wd[6]]+Array(wd.prefix(6))
         let dates=try CalendarLayout.weekDates(year:c.year,month:c.month,day:c.day,mondayFirst:c.mondayFirst)
         let week=zip(ordered,dates).map { label,d in let dc=CalendarLayout.calendar.dateComponents([.day,.month],from:d);return label+String(format:" %02d.%02d.",dc.day!,dc.month!) }
-        let iso=try CalendarLayout.isoWeek(year:c.year,month:c.month,day:c.day)
+        let monday=CalendarLayout.calendar.dateComponents([.year,.month,.day],from:dates[c.mondayFirst ? 0:1])
+        let iso=try CalendarLayout.isoWeek(year:monday.year!,month:monday.month!,day:monday.day!)
         let weekTitle=l("KW","ISO week")+" \(iso.week) / \(iso.year) · "+date
         let hours=(6...22).map { String(format:"%02d:00",$0) }
         switch id {
@@ -90,6 +103,31 @@ enum NativeTemplates {
         case "planner.review":return [p("Höhepunkte","Highlights",4),p("Gelernt","Lessons learned",4),p("Dankbar für","Grateful for",4),p("Beste Bücher / Medien","Best books / media",4),p("Beste Orte / Reisen","Best places / trips",4),p("Vorsätze für nächstes Jahr","Intentions for next year",4)]
         default:throw NotebookError.notFound
         }
+    }
+    /// The cells of one copy of a fillable planner, per page. Read from the region labels the table writes ("<column> · #<row>"), with the column named in the copy's language.
+    /// A week schedule repeats its rows per weekday, and its tables break over pages, so the weekday counts up at every first row of the whole copy, never of one page.
+    static func cells(_ copy: [TemplateInstance]) -> [[PlannerCell]] {
+        let none=copy.map { _ in [PlannerCell]() }
+        guard let first=copy.first,let c=first.configuration,TemplateCatalog.fillablePlanners.contains(first.definitionID),copy.allSatisfy({ $0.definitionID == first.definitionID && $0.configuration == c }),
+              let week=try? CalendarLayout.weekDates(year:c.year,month:c.month,day:c.day,mondayFirst:c.mondayFirst) else { return none }
+        let id=first.definitionID,de=c.locale=="de"
+        func l(_ a:String,_ b:String)->String { de ? a:b }
+        // Days in the UTC calendar the templates count in: read with the device's zone they slipped to the day before west of Greenwich.
+        let days=week.map { CalendarLayout.calendar.dateComponents([.year,.month,.day],from:$0) }
+        let columns:[String:PlannerCell.Kind]=id=="planner.month" ? [l("Termin","Appointment"):.events,l("Notizen","Notes"):.tasks]:id=="planner.week_1" ? [l("Termine","Appointments"):.events,l("Aufgaben","Tasks"):.tasks]:[l("Zeitblock","Time block"):.events]
+        var weekday = -1
+        return copy.map { page in page.writingRegions.compactMap { region -> PlannerCell? in
+            guard let label=region.label else { return nil }
+            // The task list of a day has no rows of its own and may break over two pages.
+            if id=="planner.day_1",label==l("Aufgaben","Tasks") { return PlannerCell(regionID:region.id,year:c.year,month:c.month,day:c.day,hour:nil,kind:.tasks) }
+            guard let mark=label.range(of:" · #",options:.backwards),let row=Int(label[mark.upperBound...]),let kind=columns[String(label[..<mark.lowerBound])] else { return nil }
+            switch id {
+            case "planner.month": return PlannerCell(regionID:region.id,year:c.year,month:c.month,day:row,hour:nil,kind:kind)
+            case "planner.week_1": guard days.indices.contains(row-1) else { return nil };let d=days[row-1];return PlannerCell(regionID:region.id,year:d.year!,month:d.month!,day:d.day!,hour:nil,kind:kind)
+            case "planner.week_2": if row==1 { weekday += 1 };guard days.indices.contains(weekday) else { return nil };let d=days[weekday];return PlannerCell(regionID:region.id,year:d.year!,month:d.month!,day:d.day!,hour:5+row,kind:kind)
+            default: return PlannerCell(regionID:region.id,year:c.year,month:c.month,day:c.day,hour:5+row,kind:kind)
+            }
+        } }
     }
     static func tool(_ entry:TemplateEntry,_ c:TemplateConfiguration) throws -> [TemplateInstance] {
         let de=c.locale=="de"
@@ -157,13 +195,15 @@ enum NativeTemplates {
         default:throw NotebookError.notFound
         };return output
     }
-    static func holidayBlocks(_ c:TemplateConfiguration,month:Int?=nil) throws -> [TemplateBlock] {
-        var items=try CalendarLayout.holidays(year:c.year,jurisdiction:c.holidayJurisdiction).filter { month==nil || CalendarLayout.calendar.component(.month,from:$0.date)==month }.map { h in
+    static func holidayBlocks(_ c:TemplateConfiguration,month:Int?=nil,days:[Date]=[]) throws -> [TemplateBlock] {
+        // A week can reach into a neighbouring year; years outside the supported calendar have no holidays to list.
+        let years=days.isEmpty ? [c.year]:Set(days.map {CalendarLayout.calendar.component(.year,from:$0)}).filter {(1900...2199).contains($0)}.sorted()
+        var items=try years.flatMap {try CalendarLayout.holidays(year:$0,jurisdiction:c.holidayJurisdiction)}.filter { days.isEmpty ? month==nil || CalendarLayout.calendar.component(.month,from:$0.date)==month : days.contains($0.date) }.map { h in
             let d=CalendarLayout.calendar.dateComponents([.day,.month],from:h.date);return String(format:"%02d.%02d. ",d.day!,d.month!)+h.name
         }
         for v in c.importedVacations {
-            let begin=try CalendarLayout.date(year:c.year,month:month ?? 1,day:1)
-            let rangeEnd=CalendarLayout.calendar.date(byAdding:month == nil ? .year:.month,value:1,to:begin)!
+            let begin=try days.first ?? CalendarLayout.date(year:c.year,month:month ?? 1,day:1)
+            let rangeEnd=CalendarLayout.calendar.date(byAdding:days.isEmpty ? month == nil ? .year:.month : .day,value:days.isEmpty ? 1:days.count,to:begin)!
             if v.end<begin || v.start>=rangeEnd {continue}
             let start=CalendarLayout.calendar.dateComponents([.year,.month,.day],from:v.start),end=CalendarLayout.calendar.dateComponents([.year,.month,.day],from:v.end)
             items.append("\(v.title): \(start.year!)-\(start.month!)-\(start.day!) – \(end.year!)-\(end.month!)-\(end.day!) · \(v.source)")

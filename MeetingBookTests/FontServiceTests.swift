@@ -234,6 +234,21 @@ extension FontServiceTests {
         XCTAssertEqual(outline.contours.count,2)
         XCTAssertTrue(path(outline).contains(CGPoint(x:330.5,y:299.5),using:.winding),"A representable one-square-unit dot must remain filled")
     }
+    func testEditorSpacingDefaultsFitInkAndSliderLimitsSave() async throws {
+        // The editor captures at emSize 300 on a 400-unit board; strokes span a wide capital and a narrow i.
+        let wide=PKDrawing(strokes:[stroke([CGPoint(x:30,y:300),CGPoint(x:200,y:90),CGPoint(x:370,y:300)],width:6)]),narrow=PKDrawing(strokes:[stroke([CGPoint(x:200,y:150),CGPoint(x:200,y:300)],width:6)])
+        for drawing in [wide,narrow] {
+            let fitted=FontProjectEditor.fittedAdvance(drawing,bearing:40);XCTAssertEqual(fitted.truncatingRemainder(dividingBy:10),0,"off the slider step")
+            let capture=GlyphCaptureMetrics(baselineY:300,emSize:300,xHeight:150,capHeight:210,advanceWidth:fitted,leftBearing:40)
+            let outline=try PencilGlyphExtractor.outline(drawing:drawing,metrics:capture),inkEnd=try XCTUnwrap(outline.contours.joined().map(\.x).max())
+            XCTAssertLessThan(inkEnd,outline.advanceWidth,"ink overlaps the next character");XCTAssertLessThan(outline.advanceWidth-inkEnd,300,"gap after the ink exceeds 0.3 em")
+        }
+        XCTAssertLessThanOrEqual(FontProjectEditor.fittedAdvance(PKDrawing(),bearing:40),300)
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),project=FontProject(name:"Limits");try await store.saveFontProject(project)
+        let hash=try await store.assets.finalize(try await store.assets.stage(data:wide.dataRepresentation()))
+        let limits=GlyphCaptureMetrics(baselineY:300,emSize:300,xHeight:150,capHeight:210,advanceWidth:FontProjectEditor.advanceRange.upperBound,leftBearing:FontProjectEditor.bearingRange.upperBound)
+        _=try await store.saveFontGlyph(projectID:project.id,codePoint:65,expectedHash:nil,expectedMetrics:nil,hash:hash,metrics:limits)
+    }
     func testCollapsedMaskCannotHideOutOfBoundsInkOrBecomeEmptyGlyph() throws {
         let body=CGRect(x:20,y:40,width:20,height:30)
         let outside=CGRect(x:45.01,y:-5.1,width:0.01,height:0.1)
@@ -324,5 +339,25 @@ extension FontServiceTests {
             XCTAssertEqual(font.fontName,result.version.postScriptName)
             try verifyTextAndPDF(font:font,label:"licensed-synthetic-personal-\(size)")
         }
+    }
+    func testSavingACharacterWarnsAboutStrokesPublishingWouldRefuse() {
+        func stroke(_ y: CGFloat) -> PKDrawing {
+            let points=[CGPoint(x:60,y:y),CGPoint(x:160,y:y)].map {PKStrokePoint(location:$0,timeOffset:0,size:CGSize(width:8,height:8),opacity:1,force:1,azimuth:0,altitude:.pi/2)}
+            return PKDrawing(strokes:[PKStroke(ink:PKInk(.pen,color:.black),path:PKStrokePath(controlPoints:points,creationDate:Date(timeIntervalSince1970:0)))])
+        }
+        let metrics=GlyphCaptureMetrics(baselineY:300,emSize:300,xHeight:150,capHeight:210,advanceWidth:180,leftBearing:20)
+        XCTAssertNil(FontProjectEditor.drawingIssue(stroke(200),metrics:metrics),"a stroke between the guides is fine")
+        XCTAssertNotNil(FontProjectEditor.drawingIssue(stroke(20),metrics:metrics),"a stroke in the top margin is named at once")
+    }
+    func testOneUnregistrableVersionDoesNotBlockTheFontPickers() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let staged=try await store.assets.stage(data:Data("legacy unsupported font".utf8)),hash=try await store.assets.finalize(staged)
+        let legacy=FontVersion(assetHash:hash,postScriptName:"Legacy-Unavailable"),valid=try await registrationFixture(assets:store.assets)
+        try await store.saveFontProject(FontProject(name:"Mixed",versions:[legacy,valid]))
+        let fonts=await TemplateRenderer.registeredFonts(store)
+        XCTAssertEqual(fonts.projects.count,1);XCTAssertEqual(fonts.versions.map(\.id),[valid.id])
+        // The message names the font and the way out.
+        let message=try XCTUnwrap(fonts.error)
+        XCTAssertTrue(message.contains("Mixed"));XCTAssertTrue(message.contains("Font Studio") || message.contains("Schriftstudio"),message)
     }
 }

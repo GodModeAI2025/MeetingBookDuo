@@ -20,7 +20,13 @@ actor AssetStore {
         self.protection=protection ?? StorageProtection.forRoot(root)
         self.synchronize=synchronize
         self.root=root
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("staging"), withIntermediateDirectories: true, attributes: Self.protection)
+        let staging=root.appendingPathComponent("staging")
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true, attributes: Self.protection)
+        // What a cancelled font build or a failed restore left staged is never picked up again. A younger file may belong to a write that is still running.
+        let stale=Date.now.addingTimeInterval(-86_400)
+        for file in (try? FileManager.default.contentsOfDirectory(at:staging,includingPropertiesForKeys:[.contentModificationDateKey])) ?? [] where (try? file.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate).map({ $0<stale }) == true {
+            try? FileManager.default.removeItem(at:file)
+        }
     }
     static var protection: [FileAttributeKey:Any] {
         #if os(iOS)
@@ -52,7 +58,8 @@ actor AssetStore {
         try synchronize(source,false)
         let destination=try location(asset.hash)
         try FileManager.default.createDirectory(at:destination.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:Self.protection)
-        if FileManager.default.fileExists(atPath:destination.path) { _ = try read(hash:asset.hash); try FileManager.default.removeItem(at:source) }
+        // The same bytes coming in again repair a file that was damaged on disk.
+        if (try? read(hash:asset.hash)) != nil { try FileManager.default.removeItem(at:source) }
         else {
             guard Darwin.rename(source.path,destination.path) == 0 else { throw Self.posixError() }
         }

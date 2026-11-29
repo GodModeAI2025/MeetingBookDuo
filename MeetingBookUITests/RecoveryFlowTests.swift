@@ -52,7 +52,9 @@ extension RecoveryFlowTests {
         let conflict=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","sync.conflict.")).firstMatch
         if !conflict.isHittable {app.swipeUp()}
         XCTAssertTrue(conflict.waitForExistence(timeout:10));conflict.tap()
-        for _ in 0..<6 where !app.buttons["Beide Fassungen behalten"].isHittable {app.swipeUp()}
+        // The form builds its rows lazily: once the page previews have loaded the buttons lie below it and do not exist until it is scrolled to them.
+        let both=app.buttons["Beide Fassungen behalten"]
+        for _ in 0..<6 where !(both.exists && both.isHittable) {app.swipeUp()}
         XCTAssertTrue(app.buttons["Beide Fassungen behalten"].exists);XCTAssertTrue(app.buttons["Beide Fassungen behalten"].isHittable)
         XCTAssertTrue(app.buttons["Fassung A behalten"].exists);XCTAssertTrue(app.buttons["Fassung B behalten"].exists)
         let actions=XCTAttachment(screenshot:app.screenshot());actions.name="German conflict actions after scrolling";actions.lifetime = .keepAlways;add(actions)

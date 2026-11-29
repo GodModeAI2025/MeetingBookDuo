@@ -19,7 +19,7 @@ extension NotebookStore {
         let selectedOperations=all.filter{selected.contains($0.id)}
         let pin=protection.retain(hashes:selectedOperations.reduce(into:Set<String>()){$0.formUnion($1.assets)},revisions:selectedOperations.reduce(into:Set<UUID>()){$0.formUnion($1.revisions)})
         defer {withExtendedLifetime(pin){}}
-        let staged=Dictionary(uniqueKeysWithValues:try wireRecords(scope:scope).map{($0.record.id,$0.record)})
+        let staged=Dictionary(uniqueKeysWithValues:try wireRecords(scope:scope,assets:false).map{($0.record.id,$0.record)})
         var result:[String:SyncWireRecord]=[:]
         func add<T:Codable & Equatable>(_ kind: SyncWireRecord.Kind,_ id: UUID,_ value: T) throws {
             let key=kind.rawValue+"-"+id.uuidString
@@ -56,6 +56,7 @@ extension NotebookStore {
             if hashes.contains(font.assetHash) {try add(.font,font.id,font)}
         }
         for hash in hashes {
+            if let bytes=try self.record("sync-delivered-asset-"+hash) {guard try decoder.decode(SyncWireReceipt.self,from:bytes).bodyHash==hash else {throw NotebookError.invalidModel};continue}
             let record=SyncWireRecord(id:"asset-"+hash,kind:.asset,bytes:try await assets.read(hash:hash));try requireScope(scope);try record.validate();result[record.id]=record
         }
         var pendingRecords:[SyncWireRecord]=[]
@@ -68,44 +69,64 @@ extension NotebookStore {
         }
         return pendingRecords
     }
-    func acknowledgeWire(_ wire: SyncWireRecord,scope: SyncScope,systemFields: Data) throws {
-        try requireScope(scope);try wire.validate();guard scope.enabled,scope.receiveOnly != true,systemFields.count<=1_000_000 else {throw NotebookError.invalidModel}
-        let stored=try get("sync-wire-"+wire.id,as:StoredSyncWire.self)
-        guard stored.bodyHash==AssetStore.hash(wire.bytes) else {throw NotebookError.invalidModel}
+    func acknowledgeWire(_ wire: SyncWireRecord,scope: SyncScope,systemFields: Data) throws {try acknowledgeWires([(wire,systemFields)],scope:scope)}
+    func acknowledgeWires(_ delivered: [(wire:SyncWireRecord,systemFields:Data)],scope: SyncScope) throws {
+        try requireScope(scope);guard scope.enabled,scope.receiveOnly != true else {throw NotebookError.invalidModel}
+        let receipts=try delivered.map {item -> SyncWireReceipt in
+            try item.wire.validate();guard item.systemFields.count<=1_000_000 else {throw NotebookError.invalidModel}
+            let stored=try get("sync-wire-"+item.wire.id,as:StoredSyncWire.self)
+            guard stored.bodyHash==AssetStore.hash(item.wire.bytes) else {throw NotebookError.invalidModel}
+            return SyncWireReceipt(id:item.wire.id,bodyHash:stored.bodyHash,scope:scope,systemFields:item.systemFields)
+        }
         try transaction(journalChanges:false) {
-            try put(SyncWireReceipt(id:wire.id,bodyHash:stored.bodyHash,scope:scope,systemFields:systemFields),key:"sync-delivered-"+wire.id,kind:"syncDelivery")
-            for operation in try pendingOperations(scope:scope) {
-                let required=try requiredPublicationRecords(operation)
-                guard try required.allSatisfy({try record("sync-delivered-"+$0) != nil}) else {continue}
+            for receipt in receipts {try put(receipt,key:"sync-delivered-"+receipt.id,kind:"syncDelivery")}
+            // One read per event. Decoding the journal and every staged body again for each receipt held the store for the whole time.
+            let inputs=try publicationInputs()
+            // Every member of a transaction walks to the same closure, so one walk per transaction decides all of them.
+            var complete:[UUID:Bool]=[:]
+            for operation in inputs.all where operation.accountFingerprint==scope.accountFingerprint {
+                guard try record("ack-"+operation.id.uuidString)==nil else {continue}
+                let done=try complete[operation.transactionID] ?? requiredPublicationRecords(operation,inputs).allSatisfy{try record("sync-delivered-"+$0) != nil}
+                complete[operation.transactionID]=done;guard done else {continue}
                 guard operation.libraryID==scope.libraryID else {throw NotebookError.invalidModel}
                 let operationReceipt=try get("sync-delivered-operation-"+operation.id.uuidString,as:SyncWireReceipt.self)
                 try put(ScopedAcknowledgement(operationID:operation.id,valueHash:operation.valueHash,scope:scope,systemFields:operationReceipt.systemFields),key:"ack-"+operation.id.uuidString,kind:"operationAck")
             }
         }
     }
-    private func requiredPublicationRecords(_ operation: CausalOperation) throws -> Set<String> {
-        let all=try journal(),byID=Dictionary(uniqueKeysWithValues:all.map{($0.id,$0)})
+    private struct PublicationInputs {
+        let all: [CausalOperation]
+        let byID: [UUID:CausalOperation]
+        let byTransaction: [UUID:[UUID]]
+        let staged: [String:SyncWireRecord]
+        let headers: [UUID:RevisionHeader]
+        let fonts: [RetainedFontVersion]
+    }
+    private func publicationInputs() throws -> PublicationInputs {
+        let all=try journal(),staged=Dictionary(uniqueKeysWithValues:try wireRecords(scope:syncScope(),assets:false).map{($0.record.id,$0.record)})
+        return PublicationInputs(all:all,byID:Dictionary(uniqueKeysWithValues:all.map{($0.id,$0)}),byTransaction:Dictionary(grouping:all,by:\.transactionID).mapValues {$0.map(\.id)},staged:staged,headers:try publicationHeaders(staged:staged),fonts:try fontDependencyMetadata())
+    }
+    private func requiredPublicationRecords(_ operation: CausalOperation,_ inputs: PublicationInputs) throws -> Set<String> {
         var visited=Set<UUID>(),queue=[operation.id],required=Set<String>(),hashes=Set<String>(),revisionIDs=Set<UUID>()
         while let id=queue.popLast() {
             guard visited.insert(id).inserted else {continue}
-            guard let value=byID[id] else {throw NotebookError.invalidModel}
+            guard let value=inputs.byID[id] else {throw NotebookError.invalidModel}
             required.insert("operation-"+id.uuidString);required.insert("transaction-"+value.transactionID.uuidString)
-            queue+=value.bases;queue+=all.filter{$0.transactionID==value.transactionID}.map(\.id)
-            for dependency in try contextForPublication(value.transactionID,journal:all).dependencies {queue+=all.filter{$0.transactionID==dependency}.map(\.id)}
+            queue+=value.bases;queue+=inputs.byTransaction[value.transactionID] ?? []
+            for dependency in try contextForPublication(value.transactionID,journal:inputs.all).dependencies {queue+=inputs.byTransaction[dependency] ?? []}
             hashes.formUnion(value.assets);revisionIDs.formUnion(value.revisions)
             if value.entity.hasPrefix("resolution/"),let bytes=value.value,let id=try decoder.decode(SyncResolution.self,from:bytes).pageConflictID {required.insert("conflict-"+id.uuidString)}
         }
         for id in revisionIDs {required.insert("revision-"+id.uuidString)}
-        let staged=Dictionary(uniqueKeysWithValues:try wireRecords(scope:syncScope()).map{($0.record.id,$0.record)}),headers=try publicationHeaders(staged:staged)
         var parents=Array(revisionIDs),seen=Set<UUID>()
         while let id=parents.popLast() {
             guard seen.insert(id).inserted else {continue}
-            guard let header=headers[id] else {throw NotebookError.invalidModel}
+            guard let header=inputs.headers[id] else {throw NotebookError.invalidModel}
             required.insert("header-"+id.uuidString);parents+=header.parentRevisionIDs
         }
         required.formUnion(hashes.map{"asset-"+$0})
-        for font in try fontDependencyMetadata() where hashes.contains(font.font.assetHash) {required.insert("font-"+font.font.id.uuidString)}
-        for wire in staged.values where wire.kind == .font {let font=try decoder.decode(FontVersion.self,from:wire.bytes);if hashes.contains(font.assetHash) {required.insert(wire.id)}}
+        for font in inputs.fonts where hashes.contains(font.font.assetHash) {required.insert("font-"+font.font.id.uuidString)}
+        for wire in inputs.staged.values where wire.kind == .font {let font=try decoder.decode(FontVersion.self,from:wire.bytes);if hashes.contains(font.assetHash) {required.insert(wire.id)}}
         return required
     }
 

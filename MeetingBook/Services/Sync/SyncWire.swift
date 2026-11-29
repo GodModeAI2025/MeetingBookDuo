@@ -165,11 +165,21 @@ extension NotebookStore {
         try requireScope(scope);guard (1...250).contains(limit) else {throw NotebookError.invalidModel}
         return Array(try records("syncRefetch").map{try decoder.decode(SyncWireRefetch.self,from:$0)}.sorted{$0.id<$1.id}.prefix(limit))
     }
-    func wireRecords(scope: SyncScope) throws -> [ReceivedSyncWire] {
+    /// Metadata only; the provider needs no bodies to find the fields of the record it sends.
+    func wireSystemFields(scope: SyncScope) throws -> [String:Data] {
+        Dictionary(uniqueKeysWithValues:try storedWires(scope:scope).map{($0.id,$0.systemFields)})
+    }
+    private func storedWires(scope: SyncScope) throws -> [StoredSyncWire] {
         try requireScope(scope)
         return try records("syncWire").map { bytes in
             let value=try decoder.decode(StoredSyncWire.self,from:bytes);try value.validate()
-            guard value.scope.accountFingerprint==scope.accountFingerprint else {throw NotebookError.invalidModel}
+            guard value.scope.accountFingerprint==scope.accountFingerprint else {throw NotebookError.invalidModel};return value
+        }
+    }
+    /// `assets:false` leaves out asset bodies, which only sending and receive verification need.
+    func wireRecords(scope: SyncScope,assets: Bool=true) throws -> [ReceivedSyncWire] {
+        try storedWires(scope:scope).compactMap { value -> ReceivedSyncWire? in
+            guard assets || value.kind != .asset else {return nil}
             let body:Data
             if let key=value.backingRecordKey {guard let bytes=try record(key),AssetStore.hash(bytes)==value.bodyHash else {throw NotebookError.hashMismatch};body=bytes}
             else {body=try AssetStore.verifiedData(hash:value.bodyHash,root:root.appendingPathComponent("assets"))}

@@ -35,9 +35,6 @@ final class StorageProtection: @unchecked Sendable {
     func recoveryPublished() {locked {retentionEpoch=UUID()}}
     func committed(_ hashes: Set<String>) { locked { published.subtract(hashes);commitEpoch=UUID() } }
     func publicationGuard() -> StorePublicationGuard {locked {StorePublicationGuard(protection:self,epoch:commitEpoch)}}
-    fileprivate func readCommitted(expected:UUID,_ action:() throws -> Void) throws {
-        try locked {guard commitEpoch==expected else {throw NotebookError.revisionConflict};try action()}
-    }
     fileprivate func publish(expected:UUID,_ action:() throws -> Void) throws {
         try locked {
             guard commitEpoch==expected,snapshot.draftPages.isEmpty,snapshot.remoteFonts.isEmpty else {throw NotebookError.revisionConflict}
@@ -58,6 +55,5 @@ final class StorageLease: @unchecked Sendable {
 struct StorePublicationGuard:Sendable {
     fileprivate let protection:StorageProtection
     fileprivate let epoch:UUID
-    func performCommittedRead(_ action:() throws -> Void) throws {try protection.readCommitted(expected:epoch,action)}
     func perform(_ action:() throws -> Void) throws {try protection.publish(expected:epoch,action)}
 }

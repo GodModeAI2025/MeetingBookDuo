@@ -1,6 +1,7 @@
 import XCTest
 import PencilKit
 import SwiftUI
+import MeetingBookCore
 @testable import MeetingBook
 
 @MainActor final class PersonalSymbolTests: XCTestCase {
@@ -19,6 +20,18 @@ import SwiftUI
     }
     private func rejects(_ operation: () async throws -> Void, file: StaticString=#filePath, line: UInt=#line) async {
         do { try await operation();XCTFail("Expected rejection",file:file,line:line) } catch {}
+    }
+    func testTurnImageShowsThePersonalAddPageSymbol() async throws {
+        let symbols=PersonalSymbolStore(directory:try directory());await symbols.load()
+        try await symbols.save(drawing(),for:.addPage,expectedRevision:nil);try await symbols.setEnabled(true)
+        XCTAssertNotNil(symbols.customImage(for:.addPage))
+        let store=try await NotebookStore.open(root:try directory()),note=try await store.createNote(title:"Last page",contents:[PageContent(),PageContent()])
+        let book=BookPresentation(size:CGSize(width:1440,height:1000),regular:true,accessibility:false)
+        XCTAssertTrue(book.spread)
+        // Page 2 lies on the left; the leaf to its right is the "Add page" placeholder, which the turn image has to draw like the resting book does.
+        let plain=try await NotebookFrozenRenderer.image(activeID:note.pages[1].id,notes:[note.note],sessions:[:],store:store,presentation:book)
+        let personal=try await NotebookFrozenRenderer.image(activeID:note.pages[1].id,notes:[note.note],sessions:[:],store:store,presentation:book,symbols:symbols)
+        XCTAssertNotEqual(plain.pngData(),personal.pngData())
     }
     func testDrawingRoundtripReload() async throws {
         let root=try directory(),store=PersonalSymbolStore(directory:root),source=drawing()
@@ -77,6 +90,19 @@ import SwiftUI
         await rejects { try await store.save(original.drawing,for:.pen,expectedRevision:latest.revision) }
         XCTAssertEqual(store.snapshot(for:.pen).revision,tombstone)
         try await store.save(original.drawing,for:.pen,expectedRevision:tombstone)
+    }
+    func testASymbolOfANewerBuildIsKeptAndDoesNotLockTheSet() async throws {
+        let root=try directory(),file=root.appendingPathComponent("symbols.json"),store=PersonalSymbolStore(directory:root)
+        await store.load();try await store.save(drawing(),for:.pen,expectedRevision:nil)
+        var document=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
+        var entries=try XCTUnwrap(document["entries"] as? [String:Any])
+        entries["symbolOfANewerBuild"]=["revision":UUID().uuidString];document["entries"]=entries
+        try JSONSerialization.data(withJSONObject:document).write(to:file)
+        let reopened=PersonalSymbolStore(directory:root);await reopened.load()
+        XCTAssertNil(reopened.loadError);XCTAssertNotNil(reopened.snapshot(for:.pen).revision)
+        try await reopened.save(drawing(width:40),for:.bookmark,expectedRevision:nil)
+        let written=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
+        XCTAssertEqual(Set(try XCTUnwrap(written["entries"] as? [String:Any]).keys),["pen","bookmark","symbolOfANewerBuild"])
     }
     func testUnreadableAndUnknownVersionPreservedUntilRetry() async throws {
         for bytes in [Data("broken".utf8),Data(#"{"version":99,"enabled":true,"entries":{}}"#.utf8),Data(repeating:32,count:8*1024*1024+1)] {

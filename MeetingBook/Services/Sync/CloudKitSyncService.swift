@@ -155,12 +155,13 @@ actor CloudKitSyncService: CKSyncEngineDelegate {
                     }
                 }
             }
-            _ = try await store.reconcileWire(scope:scope);try await check()
+            try await activateReceived()
             if scope.receiveOnly != true {
                 let records=try await prepareOutgoing();try await check()
                 engine.state.add(pendingRecordZoneChanges:records.map{.saveRecord(CKRecord.ID(recordName:$0.id,zoneID:CloudKitRecordCodec.zoneID))})
                 try await engine.sendChanges(.init(scope:.zoneIDs([CloudKitRecordCodec.zoneID])));try await check()
             }
+            try await settleTransport(since:stateBeforeRequest.issues["transport"])
         } catch {
             if active {
                 if let budget=error as? SyncWireRecord.BudgetExceeded {try? await issue(budget.id,code:.oversize)}
@@ -176,6 +177,17 @@ actor CloudKitSyncService: CKSyncEngineDelegate {
         try await check();let state=try await store.transportState(scope:scope);try await check()
         guard let value=state.issues[id],[.offline,.quota,.rateLimited,.oversize,.service,.missingProvider].contains(value.code) else {throw NotebookError.invalidModel}
         try await clearIssue(id)
+    }
+    /// A downloaded transaction that cannot activate stays visible in diagnostics; it must not hold back this device's uploads.
+    func activateReceived() async throws {
+        do {_ = try await store.reconcileWire(scope:scope)} catch NotebookError.revisionConflict {throw NotebookError.revisionConflict} catch {}
+        try await check()
+    }
+    /// Clears only the issue this request started with; an emptied zone stays until the user inspects and merges.
+    func settleTransport(since before:SyncTransportState.Issue?) async throws {
+        let now=try await store.transportState(scope:scope).issues["transport"];try await check()
+        guard !checkpointBlocked,let now,let before,now.code != .remoteDeletion,now.code==before.code,now.retryAfter==before.retryAfter else {return}
+        try await clearIssue("transport")
     }
     /// Consent coordinator only: stop this adapter while preserving the inspected graph/scope CAS.
     func disconnect() async {
@@ -210,8 +222,7 @@ actor CloudKitSyncService: CKSyncEngineDelegate {
     func provide(pending:[CKSyncEngine.PendingRecordZoneChange],filter:CKSyncEngine.SendChangesOptions.Scope) async throws -> CKSyncEngine.RecordZoneChangeBatch? {
         try await check();guard scope.receiveOnly != true else {return nil}
         let state=try await store.transportState(scope:scope);try await check()
-        let cache=try await store.wireRecords(scope:scope);try await check()
-        let fields=Dictionary(uniqueKeysWithValues:cache.map{($0.record.id,$0.systemFields)})
+        let fields=try await store.wireSystemFields(scope:scope);try await check()
         let directory=store.root.appendingPathComponent("transfers/cloudkit-"+(scope.engineID?.uuidString ?? UUID().uuidString));try await check()
         var records:[CKRecord]=[],proposed:[String:Sending]=[:],published=false
         defer {if !published {for capture in proposed.values {try? FileManager.default.removeItem(at:capture.file)}}}
@@ -269,12 +280,18 @@ actor CloudKitSyncService: CKSyncEngineDelegate {
     func saved(_ records:[CKRecord]) async throws {
         await enterEvent();defer{leaveEvent()}
         try await check();guard scope.receiveOnly != true else {throw NotebookError.revisionConflict}
+        var delivered:[(wire:SyncWireRecord,systemFields:Data)]=[],captures:[Sending]=[]
         for record in records {
             let info=try codec.metadata(record)
             guard let captured=sending[info.id],AssetStore.hash(captured.wire.bytes)==info.hash else {throw NotebookError.invalidModel}
-            try await store.acknowledgeWire(captured.wire,scope:scope,systemFields:codec.systemFields(record));try await check()
-            try await clearIssue(info.id);try await check()
-            sending.removeValue(forKey:info.id);outgoing.removeValue(forKey:info.id)
+            delivered.append((captured.wire,try codec.systemFields(record)));captures.append(captured)
+        }
+        guard !captures.isEmpty else {return}
+        try await store.acknowledgeWires(delivered,scope:scope);try await check()
+        let state=try await store.transportState(scope:scope);try await check()
+        for captured in captures {
+            if state.issues[captured.wire.id] != nil {try await clearIssue(captured.wire.id)}
+            sending.removeValue(forKey:captured.wire.id);outgoing.removeValue(forKey:captured.wire.id)
             try? FileManager.default.removeItem(at:captured.file)
         }
     }

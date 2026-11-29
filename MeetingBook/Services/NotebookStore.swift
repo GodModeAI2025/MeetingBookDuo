@@ -37,6 +37,8 @@ actor NotebookStore {
     let encoder: JSONEncoder = { let e=JSONEncoder(); e.outputFormatting = [.sortedKeys]; return e }()
     let decoder=JSONDecoder()
     let root: URL
+    /// Downloaded transactions the last activation refused for a reason other than waiting. Planning alone can take such a transaction for ready.
+    var refusedSyncTransactions=Set<UUID>()
     struct Library: Codable, Sendable {
         var version = 4
         var ownership: SyncScope?
@@ -53,6 +55,22 @@ actor NotebookStore {
     var retentionPlanReady:(@Sendable () throws -> Void)?
     #endif
     var validatedAssetHashes=Set<String>()
+    /// Referenced asset files that are missing or no longer match their hash. The library stays open; only what these files held is lost.
+    private(set) var damagedAssets=Set<String>()
+    /// A file the library already held may be damaged. A reference outside `tolerated` has to be intact, so no commit takes in bytes it cannot read. `nil` tolerates all.
+    /// Damage means the file is gone or its bytes no longer match. A file that merely cannot be read now, as on a locked device, fails as before: it must never pass for lost.
+    static func damagedAssets(among hashes: Set<String>,tolerated: Set<String>?,root: URL) throws -> Set<String> {
+        var damaged=Set<String>()
+        for hash in hashes {
+            do { _ = try AssetStore.verifiedData(hash:hash,root:root) }
+            catch {
+                let gone=(error as? CocoaError)?.code == .fileReadNoSuchFile || ((error as NSError).domain == NSPOSIXErrorDomain && (error as NSError).code == Int(ENOENT))
+                guard tolerated?.contains(hash) != false,gone || (error as? NotebookError) == .hashMismatch else { throw error }
+                damaged.insert(hash)
+            }
+        }
+        return damaged
+    }
     private var generationCache:(epoch:UUID,value:String)?
     var cacheEpoch:UUID?
     var causalProjection:CausalProjection?
@@ -81,12 +99,18 @@ actor NotebookStore {
         options[NSPersistentStoreFileProtectionKey]=FileProtectionType.complete
         #endif
         let database=root.appendingPathComponent("metadata.sqlite")
-        let existed=FileManager.default.fileExists(atPath:database.path)
+        var existed=FileManager.default.fileExists(atPath:database.path)
         if existed { options[NSReadOnlyPersistentStoreOption]=true }
-        let persistent=try coordinator.addPersistentStore(ofType:NSSQLiteStoreType,configurationName:nil,at:database,options:options)
+        var persistent=try coordinator.addPersistentStore(ofType:NSSQLiteStoreType,configurationName:nil,at:database,options:options)
         let privateContext=NSManagedObjectContext(concurrencyType:.privateQueueConcurrencyType)
         privateContext.persistentStoreCoordinator=coordinator
         let stored=try privateContext.performAndWait { try Self.rows(context:privateContext) }
+        // A first start that ended before the library was saved leaves a database without a single row. That is a new store, not a damaged one.
+        if existed && stored.isEmpty {
+            privateContext.performAndWait { privateContext.reset() }
+            try coordinator.remove(persistent);options.removeValue(forKey:NSReadOnlyPersistentStoreOption)
+            persistent=try coordinator.addPersistentStore(ofType:NSSQLiteStoreType,configurationName:nil,at:database,options:options);existed=false
+        }
         let graph: ValidatedGraph
         if existed {
             // Never repair a missing root or activate an inconsistent graph while opening.
@@ -101,7 +125,8 @@ actor NotebookStore {
             }
         }
         let assetRoot=root.appendingPathComponent("assets")
-        for hash in graph.assetHashes { _ = try AssetStore.verifiedData(hash:hash,root:assetRoot) }
+        // One unreadable file must not lock every note away.
+        damagedAssets=try Self.damagedAssets(among:graph.assetHashes,tolerated:nil,root:assetRoot)
         try Self.validateStoredWireBodies(stored,fonts:graph.fonts) {try AssetStore.verifiedData(hash:$0,root:assetRoot)}
         if existed {
             privateContext.performAndWait { privateContext.reset() }
@@ -194,9 +219,9 @@ actor NotebookStore {
                 try put(library,key:"library",kind:"library")
                 let context=self.context
                 let graph=try Self.validateGraph(context.performAndWait { try Self.rows(context:context) })
-                for hash in graph.assetHashes { _ = try AssetStore.verifiedData(hash:hash,root:root.appendingPathComponent("assets")) }
+                let damaged=try Self.damagedAssets(among:graph.assetHashes,tolerated:validatedAssetHashes,root:root.appendingPathComponent("assets"))
                 try context.performAndWait { try context.save() }
-                searchDocuments=graph.searchDocuments;causalProjection=graph.causalProjection;validatedAssetHashes=graph.assetHashes;protection.committed(graph.assetHashes);cacheEpoch=protection.currentCommitEpoch;return result
+                damagedAssets=damaged;searchDocuments=graph.searchDocuments;causalProjection=graph.causalProjection;validatedAssetHashes=graph.assetHashes;protection.committed(graph.assetHashes);cacheEpoch=protection.currentCommitEpoch;return result
             } catch {
                 let context=self.context;context.performAndWait { context.rollback() };library=previous;throw error
             }
@@ -240,10 +265,11 @@ actor NotebookStore {
         try edit.content.validate()
         for fontID in edit.content.textBlocks.compactMap(\.fontVersionID) {
             guard let version=try fontVersion(id:fontID) else { throw NotebookError.invalidModel }
-            try await assets.ensureDurable(hash:version.assetHash)
+            if !damagedAssets.contains(version.assetHash) { try await assets.ensureDurable(hash:version.assetHash) }
         }
         // Asset actor suspension happens before rereading the head and entering the transaction.
-        for hash in edit.content.assetHashes { try await assets.ensureDurable(hash:hash) }
+        // A page keeps a damaged image it already had; anything else it names has to be on disk.
+        for hash in edit.content.assetHashes where !damagedAssets.contains(hash) { try await assets.ensureDurable(hash:hash) }
         return try authoredPageTransaction(pageIDs:[edit.pageID]) {
             var page=try loadPage(edit.pageID)
             guard page.currentRevisionID == edit.expectedRevisionID else { throw NotebookError.revisionConflict }
@@ -265,7 +291,7 @@ actor NotebookStore {
                 hashes.insert(font.assetHash)
             }
         }
-        for hash in hashes { try await assets.ensureDurable(hash:hash) }
+        for hash in hashes where !damagedAssets.contains(hash) { try await assets.ensureDurable(hash:hash) }
         return hashes
     }
     func loadNote(_ id: UUID) throws -> NoteSnapshot {
@@ -273,12 +299,15 @@ actor NotebookStore {
         return NoteSnapshot(note:note,pages:try note.pageIDs.map(loadPage))
     }
     func openNote(id: UUID) async throws -> NoteSnapshot { try loadNote(id) }
-    func createNote(title: String, contents: [PageContent], now: Date = Date()) async throws -> NoteSnapshot {
+    /// `leading` goes in front when the book holds an even number of pages, so the first of `contents` lands on a left leaf.
+    func createNote(title: String, contents: [PageContent], leading: PageContent? = nil, now: Date = Date()) async throws -> NoteSnapshot {
         let publication=protection.retain(blocksCollection:true);defer{withExtendedLifetime(publication){}}
-        guard title.utf8.count <= 10000, !contents.isEmpty, contents.count <= 5000 else { throw NotebookError.invalidModel }
-        _ = try await validateAssets(contents)
+        guard title.utf8.count <= 10000, !contents.isEmpty, contents.count+(leading == nil ? 0 : 1) <= 5000 else { throw NotebookError.invalidModel }
+        _ = try await validateAssets(contents+[leading].compactMap {$0})
         return try transaction {
             guard (library.notes.map(\.orderKey).max() ?? -1) < Int64.max-1 else { throw NotebookError.invalidModel }
+            // Counted inside the transaction, since pages may come or go while the assets above are awaited.
+            var contents=contents;if let leading,LibraryRules.orderedNotes(library.notes).flatMap(\.pageIDs).count%2 == 0 {contents.insert(leading,at:0)}
             let id=UUID()
             let pages=contents.enumerated().map { PageSnapshot(noteID:id,orderKey:Int64($0.offset),content:$0.element) }
             let note=Note(id:id,title:title,orderKey:(library.notes.map(\.orderKey).max() ?? -1)+1,pageIDs:pages.map(\.id),createdAt:now,modifiedAt:now)
@@ -355,6 +384,11 @@ actor NotebookStore {
                     guard Date().timeIntervalSince(date) <= 30*86400 else { throw NotebookError.expiredTrash }
                     let position=try insertionPosition(anchor,in:library.notes[index].pageIDs)
                     library.notes[index].pageIDs.insert(id,at:position);try removeRecord("deleted-page-"+id.uuidString)
+                case .move(_,let anchor):
+                    changed=true
+                    guard library.notes[index].pageIDs.contains(id),edit.expectedRevisionIDs[id] != nil else { throw NotebookError.invalidModel }
+                    library.notes[index].pageIDs.removeAll { $0 == id }
+                    library.notes[index].pageIDs.insert(id,at:try insertionPosition(anchor,in:library.notes[index].pageIDs))
                 }
             }
             guard !library.notes[index].pageIDs.isEmpty else { throw NotebookError.lastPage }
@@ -437,6 +471,19 @@ actor NotebookStore {
     }
     func restore(noteID: UUID, now: Date = Date()) async throws {
         try transaction { guard let i=library.notes.firstIndex(where: { $0.id == noteID }) else { throw NotebookError.notFound };if let date=library.notes[i].deletedAt, Date().timeIntervalSince(date) > 30*86400 { throw NotebookError.expiredTrash };if library.notes[i].deletedAt != nil {library.notes[i].deletedAt=nil;try markNoteModified(noteID,at:now)} }
+    }
+    // An order change raises no timestamp: the note's text has not changed.
+    func moveNote(id: UUID,onto target: UUID) async throws {
+        try transaction {
+            guard library.notes.contains(where:{$0.id == id && $0.deletedAt == nil}),library.notes.contains(where:{$0.id == target && $0.deletedAt == nil}) else { throw NotebookError.notFound }
+            let keys=LibraryRules.orderKeys(moving:id,onto:target,in:library.notes)
+            for i in library.notes.indices { if let key=keys[library.notes[i].id] { library.notes[i].orderKey=key } }
+        }
+    }
+    // A new title is a change of the note like its text and raises the timestamp. A note in the trash keeps its title.
+    func rename(noteID: UUID,title: String, now: Date = Date()) async throws {
+        guard title.utf8.count<=10000 else { throw NotebookError.invalidModel }
+        try transaction { guard let i=library.notes.firstIndex(where: { $0.id == noteID && $0.deletedAt == nil }) else { throw NotebookError.notFound };if library.notes[i].title != title { library.notes[i].title=title;try markNoteModified(noteID,at:now) } }
     }
     func preferences() async -> LibraryPreferences { library.preferences }
     func savePreferences(_ preferences: LibraryPreferences) async throws {
@@ -570,11 +617,17 @@ actor NotebookStore {
         return try Self.writeLocalRecovery(rows:capture.rows,version:capture.version,directory:root.appendingPathComponent("recovery"),protection:protection)
     }
     /// User-visible checkpoints are bounded; unacknowledged transport revisions stay intact.
+    /// The newest twenty states, and from before them the last state of each earlier day. A long session must not push yesterday out of reach.
+    static func reachable<T>(_ newestFirst: [T],calendar: Calendar = .current,date: (T) -> Date) -> [T] {
+        var selected=Array(newestFirst.prefix(20)),days=Set(selected.map { calendar.startOfDay(for:date($0)) })
+        for item in newestFirst.dropFirst(20) where days.insert(calendar.startOfDay(for:date(item))).inserted { selected.append(item) }
+        return selected
+    }
     func checkpoints(pageID: UUID, now: Date = Date()) async throws -> [PageRevision] {
         let head=try loadPage(pageID)
         let history=try records("revision").map { try decoder.decode(PageRevision.self,from:$0) }
             .filter { $0.pageID == pageID }.sorted { $0.sequence > $1.sequence }
-        var selected=Array(history.filter { $0.id != head.currentRevisionID && now.timeIntervalSince($0.createdAt) <= 30*86400 }.prefix(20))
+        var selected=Self.reachable(history.filter { $0.id != head.currentRevisionID && now.timeIntervalSince($0.createdAt) <= 30*86400 }) {$0.createdAt}
         let headers=history.map(RevisionHeader.init)+(try records("revisionHeader").map{try decoder.decode(RevisionHeader.self,from:$0)}).filter{$0.pageID==pageID}
         for parent in RevisionHeader.protectedRecoveryParents(headers).sorted(by:{$0.uuidString<$1.uuidString}) {
             if !selected.contains(where:{$0.id==parent}),let protected=history.first(where:{$0.id==parent}) {selected.append(protected)}
@@ -1196,6 +1249,9 @@ extension NotebookStore {
         try ensureCacheEpoch()
         var result:[SearchHit]=[]
         for note in LibraryRules.orderedNotes(library.notes,includeDeleted:true) where (scope=="trash") == (note.deletedAt != nil) {
+            // Past its 30 days a note cannot be restored any more; listing it would only offer a restore that always fails.
+            if let deleted=note.deletedAt,Date().timeIntervalSince(deleted) > 30*86400 {continue}
+            var titleOnly=false
             for id in note.pageIDs {
                 try Task.checkCancellation()
                 let document:SearchDocument
@@ -1203,6 +1259,10 @@ extension NotebookStore {
                 else {let page=try loadPage(id);document=SearchDocument(bookmark:page.bookmark,text:page.content.textBlocks.map(\.text).joined(separator:"\n"))}
                 if scope=="bookmarks" && !document.bookmark {continue}
                 if let snippet=NotebookSearch.snippet(title:note.title,body:document.text,query:query) {
+                    // A match in the title stands for the whole note: one entry, not one per page. Bookmarks stay one entry each.
+                    if scope != "bookmarks",!query.isEmpty,document.text.range(of:query,options:[.caseInsensitive,.diacriticInsensitive]) == nil {
+                        if titleOnly {continue};titleOnly=true
+                    }
                     result.append(SearchHit(note:note,pageID:id,snippet:snippet))
                     if query.isEmpty && scope != "bookmarks" {break}
                 }
@@ -1356,7 +1416,7 @@ extension NotebookStore {
             guard !context.performAndWait({context.hasChanges}) else {throw NotebookError.revisionConflict}
             let rows=try context.performAndWait {context.reset();return try Self.rows(context:context)}
             let graph=try Self.validateGraph(rows)
-            for hash in graph.assetHashes {_ = try AssetStore.verifiedData(hash:hash,root:root.appendingPathComponent("assets"))}
+            damagedAssets=try Self.damagedAssets(among:graph.assetHashes,tolerated:nil,root:root.appendingPathComponent("assets"))
             try Self.validateStoredWireBodies(rows,fonts:graph.fonts) {try AssetStore.verifiedData(hash:$0,root:root.appendingPathComponent("assets"))}
             library=graph.library;searchDocuments=graph.searchDocuments;causalProjection=graph.causalProjection;validatedAssetHashes=graph.assetHashes;cacheEpoch=protection.currentCommitEpoch
         }

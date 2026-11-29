@@ -28,7 +28,9 @@ import SwiftUI
     }
     func testRoundtripPreservesConfigurationAndRevision() async throws {
         let root=try directory(),store=BookCoverStore(directory:root)
+        XCTAssertFalse(store.loaded)
         await store.load()
+        XCTAssertTrue(store.loaded)
         XCTAssertNil(store.snapshot.revision);XCTAssertNil(store.loadError)
         XCTAssertEqual(store.snapshot.configuration.title,"")
         XCTAssertEqual(store.snapshot.configuration.coverColor,.graphite)
@@ -61,6 +63,28 @@ import SwiftUI
             try await store.save(BookCoverConfiguration(),expectedRevision:nil)
         }
     }
+    func testResetMovesDamagedCoverAsideAndUnlocksSaving() async throws {
+        for bytes in [Data("broken".utf8),Data(#"{"version":99}"#.utf8)] {
+            let root=try directory(),file=root.appendingPathComponent("cover.json")
+            try bytes.write(to:file)
+            let store=BookCoverStore(directory:root);await store.load();XCTAssertNotNil(store.loadError)
+            try await store.reset()
+            XCTAssertNil(store.loadError);XCTAssertNil(store.snapshot.revision);XCTAssertFalse(FileManager.default.fileExists(atPath:file.path))
+            let kept=try FileManager.default.contentsOfDirectory(at:root,includingPropertiesForKeys:nil)
+            XCTAssertEqual(try kept.map{try Data(contentsOf:$0)},[bytes])
+            try await store.save(BookCoverConfiguration(),expectedRevision:nil);XCTAssertNotNil(store.snapshot.revision)
+        }
+    }
+    func testResetKeepsCoverThatHasBecomeReadable() async throws {
+        let root=try directory(),file=root.appendingPathComponent("cover.json")
+        try Data("broken".utf8).write(to:file)
+        let store=BookCoverStore(directory:root);await store.load();XCTAssertNotNil(store.loadError)
+        try FileManager.default.removeItem(at:file)
+        var value=BookCoverConfiguration();value.title="Healthy"
+        let other=BookCoverStore(directory:root);try await other.save(value,expectedRevision:nil)
+        try await store.reset()
+        XCTAssertNil(store.loadError);XCTAssertEqual(store.snapshot,other.snapshot);XCTAssertTrue(FileManager.default.fileExists(atPath:file.path))
+    }
     func testInvalidTitleAndCropPreserveSavedBytes() async throws {
         let root=try directory(),store=BookCoverStore(directory:root)
         try await store.save(BookCoverConfiguration(),expectedRevision:nil)
@@ -70,6 +94,53 @@ import SwiftUI
         for coordinate in [Double.nan,.infinity,-1.001,1.001] {var x=BookCoverConfiguration();x.cropX=coordinate;invalid.append(x);var y=BookCoverConfiguration();y.cropY=coordinate;invalid.append(y)}
         for value in invalid {await rejects {try await store.save(value,expectedRevision:before.revision)}}
         XCTAssertEqual(store.snapshot,before);XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("cover.json")),bytes)
+    }
+    func testTitleWithJoinedEmojiSavesAndReloads() async throws {
+        let root=try directory(),store=BookCoverStore(directory:root)
+        let lines=[CoverTitleLine(text:"Meetings 👩‍💻"),CoverTitleLine(text:"Silben\u{00AD}trennung",font:"Caveat-Regular")]
+        var value=BookCoverConfiguration();value.lines=lines;value.title=CoverTitleLine.title(lines)
+        try await store.save(value,expectedRevision:nil)
+        let reopened=BookCoverStore(directory:root);await reopened.load()
+        XCTAssertNil(reopened.loadError);XCTAssertEqual(reopened.snapshot.configuration,value)
+        XCTAssertEqual(reopened.snapshot.configuration.title,"Meetings 👩‍💻 Silben\u{00AD}trennung")
+    }
+    func testCoverOfBuild17LoadsAndPlateOpacityRoundtrips() async throws {
+        let root=try directory(),file=root.appendingPathComponent("cover.json")
+        try Data(#"{"version":1,"revision":"00000000-0000-0000-0000-000000000001","configuration":{"title":"Notizen","coverColor":"bordeaux","bandColor":"forest","cropX":0.25,"cropY":0}}"#.utf8).write(to:file)
+        let store=BookCoverStore(directory:root);await store.load()
+        XCTAssertNil(store.loadError);XCTAssertEqual(store.snapshot.configuration.title,"Notizen")
+        XCTAssertNil(store.snapshot.configuration.plateOpacity);XCTAssertEqual(store.snapshot.configuration.plate,0.16)
+        var value=store.snapshot.configuration;value.plateOpacity=0.35
+        try await store.save(value,expectedRevision:store.snapshot.revision)
+        let reopened=BookCoverStore(directory:root);await reopened.load()
+        XCTAssertEqual(reopened.snapshot.configuration.plateOpacity,0.35)
+        let before=reopened.snapshot,bytes=try Data(contentsOf:file)
+        for opacity in [Double.nan,-0.1,1.1] {var invalid=value;invalid.plateOpacity=opacity;await rejects {try await reopened.save(invalid,expectedRevision:before.revision)}}
+        XCTAssertEqual(reopened.snapshot,before);XCTAssertEqual(try Data(contentsOf:file),bytes)
+    }
+    func testTitleLinesRoundtripStayReadableForBuild17AndRejectInvalidLines() async throws {
+        let root=try directory(),file=root.appendingPathComponent("cover.json"),store=BookCoverStore(directory:root)
+        XCTAssertNil(store.snapshot.configuration.lines)
+        let lines=[CoverTitleLine(text:"Notizen",font:"GochiHand-Regular",size:56,bold:true,italic:false),CoverTitleLine(text:"",size:20),CoverTitleLine(text:"2026",font:CoverTitleLine.systemFont,size:20,bold:false,italic:true)]
+        var value=BookCoverConfiguration();value.lines=lines;value.title=CoverTitleLine.title(lines)
+        XCTAssertEqual(value.title,"Notizen 2026");XCTAssertEqual(value.titleLines.map(\.text),["Notizen","2026"])
+        try await store.save(value,expectedRevision:nil)
+        let reopened=BookCoverStore(directory:root);await reopened.load()
+        XCTAssertEqual(reopened.snapshot.configuration,value)
+        // The fields Build 17 knows; its synthesized decoding ignores keys it does not know.
+        struct Build17: Decodable {let version: Int;let revision: UUID;let configuration: Configuration
+            struct Configuration: Decodable {let title: String;let coverColor: BookCoverColor;let bandColor: BookCoverColor;let imageData: Data?;let cropX: Double;let cropY: Double}}
+        let old=try JSONDecoder().decode(Build17.self,from:Data(contentsOf:file))
+        XCTAssertEqual(old.version,1);XCTAssertEqual(old.configuration.title,"Notizen 2026")
+        XCTAssertFalse(old.configuration.title.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains))
+        let before=reopened.snapshot,bytes=try Data(contentsOf:file)
+        var invalid=[BookCoverConfiguration]()
+        func with(_ lines:[CoverTitleLine],title:String?=nil) {var v=value;v.lines=lines;v.title=title ?? CoverTitleLine.title(lines);invalid.append(v)}
+        with([CoverTitleLine(text:"Kopf\nZeile")]);with([CoverTitleLine(text:"Groß",size:200)]);with([CoverTitleLine(text:"Klein",size:4)]);with([CoverTitleLine(text:"Nan",size:.nan)])
+        with(Array(repeating:CoverTitleLine(text:"Zeile"),count:5));with([]);with(lines,title:"Notizen")
+        with([CoverTitleLine(text:"Schrift",font:String(repeating:"F",count:65))]);with([CoverTitleLine(text:"Schrift",font:"")])
+        for value in invalid {await rejects {try await reopened.save(value,expectedRevision:before.revision)}}
+        XCTAssertEqual(reopened.snapshot,before);XCTAssertEqual(try Data(contentsOf:file),bytes)
     }
     func testConcurrentWindowDraftsCannotOverwriteWinner() async throws {
         let root=try directory(),store=BookCoverStore(directory:root)

@@ -23,7 +23,7 @@ struct RevisionHistoryView: View {
                             try await session.leave()
                             selected=try session.preview(pageIDs:[revision.pageID],transform:{$0=revision.content},reason:.recovery)
                             let resources=try await PageRenderer.resources(for:revision.content,store:session.store)
-                            image=try PageRenderer.image(revision.content,resources:resources,scale:0.6)
+                            image=try PageRenderer.image(revision.content,resources:resources,scale:0.6,dark:paperAppearance.dark)
                         } catch { self.error=error.localizedDescription }
                     } } label: { Text(revision.createdAt,format:.dateTime.year().month().day().hour().minute().second()) }
                 }
@@ -32,6 +32,7 @@ struct RevisionHistoryView: View {
                 if let error { Text(error).foregroundStyle(.red) }
                 }.listRowBackground(paperAppearance.color)
             }.paperSurface().navigationTitle("Page history").disabled(busy)
+                .onChange(of:paperAppearance.dark) { _,_ in image=nil;selected=nil }
                 .toolbar { Button("Done") { dismiss() } }
                 .onDisappear {historyLease=nil}
                 .task { historyLease=session.store.protection.retain(remotePages:[session.activePageID],blocksCollection:true);do { revisions=try await session.store.checkpoints(pageID:session.activePageID) } catch { self.error=error.localizedDescription } }

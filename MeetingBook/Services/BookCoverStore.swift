@@ -24,8 +24,50 @@ struct BookCoverConfiguration: Codable, Sendable, Equatable {
     var imageData: Data?
     var cropX: Double=0
     var cropY: Double=0
+    /// Optional, so covers saved before it existed still decode; nil keeps the plate as it always was.
+    var plateOpacity: Double?
+    /// The title as styled lines; `title` holds them joined on one line, for builds before 18 and for VoiceOver.
+    var lines: [CoverTitleLine]?
 
     var displayTitle: String {title.isEmpty ? String(localized:"MeetingBook") : title}
+    var plate: Double {plateOpacity ?? (imageData == nil ? 0.16 : 0.62)}
+    /// What the cover draws. Without lines of text it shows the plain title, in the first line's style if there is one.
+    var titleLines: [CoverTitleLine] {
+        let filled=(lines ?? []).filter {!$0.text.isEmpty}
+        if !filled.isEmpty {return filled}
+        var line=lines?.first ?? CoverTitleLine();line.text=displayTitle;return [line]
+    }
+}
+
+struct CoverTitleLine: Codable, Sendable, Equatable {
+    static let systemFont="System"
+    static let sizes=12.0...96.0
+    var text=""
+    /// A PostScript name or `systemFont`; nil is the notebook's writing font.
+    var font: String?
+    var size=38.0
+    var bold=false
+    var italic=false
+    static func title(_ lines:[CoverTitleLine]) -> String {lines.map(\.text).filter {!$0.isEmpty}.joined(separator:" ")}
+    /// `text` typed into line `index`. A line break, typed or pasted, starts a line below in the same style; past four lines the rest joins the last one. Returns the line to go on in.
+    static func edit(_ lines:[CoverTitleLine],line index:Int,text:String) -> (lines:[CoverTitleLine],focus:Int) {
+        guard lines.indices.contains(index) else {return (lines,index)}
+        var lines=lines,parts=text.replacingOccurrences(of:"\t",with:" ").split(omittingEmptySubsequences:false,whereSeparator:\.isNewline).map(String.init)
+        // The text view reports one Return twice; lines that already read as the broken text are not broken again.
+        for count in stride(from:parts.count,to:1,by:-1) where index+count<=lines.count
+            && lines[index..<index+count-1].map(\.text)==Array(parts.prefix(count-1)) && lines[index+count-1].text==parts.dropFirst(count-1).filter({!$0.isEmpty}).joined(separator:" ") {
+            return (lines,index+count-1)
+        }
+        while parts.count>1,parts.count>5-lines.count {let last=parts.removeLast();parts[parts.count-1]=[parts[parts.count-1],last].filter {!$0.isEmpty}.joined(separator:" ")}
+        lines[index].text=parts[0]
+        for (offset,text) in parts.dropFirst().enumerated() {var line=lines[index];line.text=text;lines.insert(line,at:index+1+offset)}
+        return (lines,index+parts.count-1)
+    }
+    /// Empty lines are dropped; the first stays when all are empty, so its style still applies to the default title.
+    static func pruned(_ lines:[CoverTitleLine],keeping index:Int?=nil) -> [CoverTitleLine] {
+        let kept=lines.indices.filter {!lines[$0].text.isEmpty || $0==index}.map {lines[$0]}
+        return kept.isEmpty ? Array(lines.prefix(1)) : kept
+    }
 }
 
 extension EnvironmentValues {
@@ -39,6 +81,8 @@ extension EnvironmentValues {
     }
     private(set) var snapshot=Snapshot(configuration:BookCoverConfiguration(),revision:nil)
     private(set) var loadError: String?
+    /// False until the saved cover has been read once.
+    private(set) var loaded=false
     @ObservationIgnored private let writer: BookCoverWriter
     @ObservationIgnored private var generation = -1
 
@@ -52,6 +96,7 @@ extension EnvironmentValues {
         writer=BookCoverWriter(directory:directory ?? root)
     }
     func load() async {publish(await writer.load(retry:true))}
+    func reset() async throws {publish(try await writer.reset())}
     func save(_ configuration: BookCoverConfiguration,expectedRevision: UUID?) async throws {
         let state=await writer.load(retry:false)
         publish(state)
@@ -60,7 +105,7 @@ extension EnvironmentValues {
     }
     private func publish(_ state: BookCoverState) {
         guard state.generation>generation else {return}
-        generation=state.generation;snapshot=state.snapshot;loadError=state.loadError
+        generation=state.generation;snapshot=state.snapshot;loadError=state.loadError;loaded=true
     }
     nonisolated static func prepareImage(_ data: Data) throws -> Data {
         try BookCoverImage.prepare(data)
@@ -128,6 +173,12 @@ private actor BookCoverWriter {
         }
         return state
     }
+    /// A file that still cannot be read is renamed aside, never deleted.
+    func reset() throws -> BookCoverState {
+        guard load(retry:true).loadError != nil else {return state}
+        try FileManager.default.moveItem(at:file,to:directory.appendingPathComponent("cover-"+UUID().uuidString+".broken.json"))
+        return load(retry:true)
+    }
     func save(_ configuration: BookCoverConfiguration,expectedRevision: UUID?) throws -> BookCoverState {
         guard loaded,state.loadError == nil else {throw BookCoverError.unreadable}
         guard state.snapshot.revision == expectedRevision else {throw BookCoverError.conflict}
@@ -143,8 +194,13 @@ private actor BookCoverWriter {
     }
     private func validate(_ configuration: BookCoverConfiguration) throws {
         guard configuration.title.count<=120,configuration.title.utf8.count<=512,
-              !configuration.title.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains),
-              [configuration.cropX,configuration.cropY].allSatisfy({$0.isFinite && (-1...1).contains($0)}) else {throw BookCoverError.invalidConfiguration}
+              !configuration.title.unicodeScalars.contains(where:{$0.properties.generalCategory == .control}),
+              [configuration.cropX,configuration.cropY].allSatisfy({$0.isFinite && (-1...1).contains($0)}),
+              configuration.plateOpacity.map({$0.isFinite && (0...1).contains($0)}) ?? true,
+              // The line texts need no checks of their own: joined, they must equal the title checked above.
+              configuration.lines.map({(1...4).contains($0.count) && CoverTitleLine.title($0)==configuration.title
+                  && $0.allSatisfy {CoverTitleLine.sizes.contains($0.size) && ($0.font.map {!$0.isEmpty && $0.utf8.count<=64 && !$0.unicodeScalars.contains(where:{$0.properties.generalCategory == .control})} ?? true)}}) ?? true
+        else {throw BookCoverError.invalidConfiguration}
         if let data=configuration.imageData {try BookCoverImage.validate(data)}
     }
 }

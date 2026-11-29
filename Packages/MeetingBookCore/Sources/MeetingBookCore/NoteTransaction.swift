@@ -10,8 +10,9 @@ public enum NoteChange: Sendable {
     case insert(id: UUID, content: PageContent, after: UUID?)
     case remove(pageID: UUID)
     case restore(pageID: UUID, after: UUID?)
+    case move(pageID: UUID, after: UUID?)
     public var pageID: UUID {
-        switch self { case .update(let id,_,_),.insert(let id,_,_),.remove(let id),.restore(let id,_): id }
+        switch self { case .update(let id,_,_),.insert(let id,_,_),.remove(let id),.restore(let id,_),.move(let id,_): id }
     }
     public var content: PageContent? {
         switch self { case .update(_,let content,_),.insert(_,let content,_): content;default:nil }

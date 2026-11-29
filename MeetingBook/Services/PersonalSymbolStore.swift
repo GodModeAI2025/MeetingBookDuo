@@ -115,11 +115,11 @@ private actor PersonalSymbolWriter {
                 candidate=Document()
             }
             guard candidate.version==1 else {throw PersonalSymbolError.unsupportedVersion}
-            guard candidate.entries.count<=AppSymbol.allCases.count else {throw PersonalSymbolError.invalidFile}
             var next=PersonalSymbolState()
             next.enabled=candidate.enabled
             for (key,entry) in candidate.entries {
-                guard let symbol=AppSymbol(rawValue:key) else {throw PersonalSymbolError.invalidFile}
+                // A symbol only a newer build knows stays in the file untouched; it must not take the whole set away after a downgrade.
+                guard let symbol=AppSymbol(rawValue:key) else {continue}
                 let drawing: PKDrawing
                 if let bytes=entry.drawing {
                     guard bytes.count<=Self.drawingLimit else {throw PersonalSymbolError.tooComplex}

@@ -114,7 +114,8 @@ actor NotebookPackage {
     }
     func remove(_ url: URL) throws {
         let directory=url.deletingLastPathComponent()
-        guard directory.deletingLastPathComponent()==root,UUID(uuidString:directory.lastPathComponent) != nil,url.pathExtension=="notebookpkg" else { throw NotebookError.invalidModel }
+        // Paths, not URLs: a listed directory carries a trailing slash its root does not, and the two URLs compare unequal.
+        guard directory.deletingLastPathComponent().standardizedFileURL.path==root.standardizedFileURL.path,UUID(uuidString:directory.lastPathComponent) != nil,url.pathExtension=="notebookpkg" else { throw NotebookError.invalidModel }
         try FileManager.default.removeItem(at:directory)
     }
     private func writeArchive(_ sources: [String:URL],to url: URL) throws {

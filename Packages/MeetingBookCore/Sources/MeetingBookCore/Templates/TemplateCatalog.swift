@@ -32,6 +32,27 @@ public struct TemplateEntry: Codable, Sendable, Equatable, Identifiable {
     }
     public var isDated: Bool { configurationFields.contains("year") }
 }
+extension TemplateInstance {
+    /// Blank paper still accepts a stored ruling for older pages, but new styling must keep it blank.
+    public var takesPaperRuling: Bool { supportsPaperRuling && definitionID != "meetingbook.blank" }
+}
+/// A table cell of a planner that takes the appointments or due reminders of one day, or of one hour of it. Computed from the page, never stored.
+public struct PlannerCell: Sendable, Equatable {
+    public enum Kind: Sendable { case events,tasks }
+    public let regionID: UUID;public let year: Int;public let month: Int;public let day: Int;public let hour: Int?;public let kind: Kind
+}
+extension TemplateCatalog {
+    /// The planners whose pages can be filled from the calendar. The month grid and the year overview have no line to write on.
+    public static let fillablePlanners=["planner.month","planner.week_1","planner.week_2","planner.day_1"]
+    /// The runs of pages that came from one copy of a template, a month, week or day with its holiday page: one template and one configuration.
+    public static func copies(_ pages: [TemplateInstance]) -> [Range<Int>] {
+        var result:[Range<Int>]=[],start=0
+        for i in pages.indices.dropFirst() where pages[i].definitionID != pages[start].definitionID || pages[i].configuration != pages[start].configuration { result.append(start..<i);start=i }
+        if !pages.isEmpty { result.append(start..<pages.count) };return result
+    }
+    /// Per page of one copy the cells to fill; empty for every other template.
+    public static func plannerCells(_ copy: [TemplateInstance]) -> [[PlannerCell]] { NativeTemplates.cells(copy) }
+}
 public struct TemplateComposition: Codable, Sendable, Equatable {
     public let id: String;public let count: Int
 }

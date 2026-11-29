@@ -9,7 +9,7 @@ extension NotebookStore {
     /// Only a complete transaction reaches the existing graph validator and SQLite save.
     func reconcileWire(scope: SyncScope) throws -> Int {
         try requireScope(scope);guard scope.enabled else {throw NotebookError.revisionConflict}
-        let wires=try wireRecords(scope:scope),byID=Dictionary(uniqueKeysWithValues:wires.map{($0.record.id,$0.record)})
+        let wires=try wireRecords(scope:scope,assets:false),byID=Dictionary(uniqueKeysWithValues:wires.map{($0.record.id,$0.record)})
         let manifests=try wires.filter{$0.record.kind == .transaction}.map{try decoder.decode(SyncTransactionManifest.self,from:$0.record.bytes)}
         try SyncTransactionContext.validatePartialGraph(manifests.map(\.context)+transactionContexts(),account:scope.accountFingerprint)
         var count=0,progress=true
@@ -47,10 +47,11 @@ extension NotebookStore {
                             try put(AppliedSyncTransaction(id:manifest.id,scope:scope),key:"sync-applied-"+manifest.id.uuidString,kind:"syncApplied")
                         }
                     }
-                    count+=1;progress=true
-                } catch SyncActivationError.incomplete {continue}
-                catch SyncActivationError.leased {continue}
-                catch SyncActivationError.concurrent {continue}
+                    count+=1;progress=true;refusedSyncTransactions.remove(manifest.id)
+                } catch NotebookError.revisionConflict {throw NotebookError.revisionConflict}
+                catch is SyncActivationError {continue}
+                // An invalid transaction stays staged and is remembered for the diagnostics; independent ones still activate.
+                catch {refusedSyncTransactions.insert(manifest.id);continue}
             }
         }
         return count
@@ -80,7 +81,7 @@ extension NotebookStore {
                 case .incomplete: throw SyncActivationError.incomplete
                 case .concurrent:
                     if tip.valueHash != op.valueHash {
-                        if op.entity=="bookmarkOrder" || op.entity=="preference/textDefaults" || op.entity.hasSuffix("/bookmark") {
+                        if op.entity=="bookmarkOrder" || op.entity=="preference/textDefaults" || op.entity.hasSuffix("/bookmark") || (op.entity.hasPrefix("note/") && op.entity.hasSuffix("/order")) {
                             // Source permits LWW only for bookmark/display settings; UUID breaks equal clocks.
                             if tip.createdAt>op.createdAt || (tip.createdAt==op.createdAt && tip.id.uuidString>op.id.uuidString) {apply=false}
                             continue
@@ -113,7 +114,7 @@ extension NotebookStore {
     /// Read-only bounded diagnostics; sources are the already durable exact manifests and wire bodies.
     func pendingWireTransactions(scope:SyncScope,limit:Int=250) throws -> [SyncPendingTransaction] {
         try requireScope(scope);guard limit>0,limit<=250 else {throw NotebookError.invalidModel}
-        let wires=Dictionary(uniqueKeysWithValues:try wireRecords(scope:scope).map{($0.record.id,$0.record)})
+        let wires=Dictionary(uniqueKeysWithValues:try wireRecords(scope:scope,assets:false).map{($0.record.id,$0.record)})
         let manifests=try wires.values.filter{$0.kind == .transaction}.map{try decoder.decode(SyncTransactionManifest.self,from:$0.bytes)}.sorted{$0.id.uuidString<$1.id.uuidString}
         try SyncTransactionContext.validatePartialGraph(manifests.map(\.context)+transactionContexts(),account:scope.accountFingerprint)
         var result:[SyncPendingTransaction]=[]
@@ -128,6 +129,8 @@ extension NotebookStore {
                 if !plan.affectedPages.isDisjoint(with:protection.snapshot.remotePages) || !plan.affectedFonts.isDisjoint(with:protection.snapshot.remoteFonts) {reason = .leased}
             } catch SyncActivationError.incomplete {reason = .incomplete}
             catch SyncActivationError.concurrent {reason = .conflict}
+            catch {reason = .invalid}
+            if reason == .ready,refusedSyncTransactions.contains(manifest.id) {reason = .invalid}
             var values=try entityValues();for operation in operations {values[operation.entity]=operation.value}
             let entities=Set(operations.map(\.entity))
             result.append(SyncPendingTransaction(id:manifest.id,reason:reason,entities:entities,affectedPageIDs:try affectedRemotePages(changed:entities,values:values),affectedFontIDs:try affectedRemoteFonts(changed:entities,values:values)))
@@ -337,7 +340,7 @@ struct SyncActivationPlan {
     let affectedPages:Set<UUID>
     let affectedFonts:Set<UUID>
 }
-enum SyncPendingReason: String,Sendable {case ready,incomplete,leased,conflict}
+enum SyncPendingReason: String,Sendable {case ready,incomplete,leased,conflict,invalid}
 struct SyncPendingTransaction: Sendable,Identifiable {
     let id:UUID
     let reason:SyncPendingReason

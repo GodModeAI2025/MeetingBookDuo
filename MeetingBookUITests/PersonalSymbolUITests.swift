@@ -80,12 +80,15 @@ final class PersonalSymbolUITests: XCTestCase {
     @MainActor func testGalleryOffersOnlyConnectedSymbols() {
         let app=launch();openStudio(app)
         let gallery=app.collectionViews["symbols.gallery"]
-        for _ in 0..<8 {
-            XCTAssertFalse(app.buttons["symbols.item.library"].exists);XCTAssertFalse(app.buttons["symbols.item.search"].exists)
-            if ["openBook","closeBook","designCover"].allSatisfy({app.buttons["symbols.item."+$0].exists}) {break}
+        // The index button of the editor carries the library symbol, so it is offered. Search has no button of its own.
+        var seen=Set<String>()
+        for _ in 0..<10 {
+            XCTAssertFalse(app.buttons["symbols.item.search"].exists)
+            for symbol in ["openBook","closeBook","designCover","library"] where app.buttons["symbols.item."+symbol].exists {seen.insert(symbol)}
+            if seen.count == 4 {break}
             gallery.swipeUp()
         }
-        for symbol in ["openBook","closeBook","designCover"] {XCTAssertTrue(app.buttons["symbols.item."+symbol].exists)}
+        XCTAssertEqual(seen,["openBook","closeBook","designCover","library"])
     }
     @MainActor func testClearUndoAndProtectedExitAndNavigation() {
         let app=launch();openStudio(app);choose("pen",in:app);draw(app)

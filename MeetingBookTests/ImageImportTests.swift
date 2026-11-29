@@ -74,3 +74,31 @@ extension ImageImportTests {
         XCTAssertFalse(String(decoding:manifest,as:UTF8.self).contains(marker));XCTAssertFalse(String(decoding:manifest,as:UTF8.self).contains("GPS"))
     }
 }
+
+extension ImageImportTests {
+    func testPhotoAboveFortyMegapixelsIsScaledDownNotRefused() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        // 9000 x 5000 is 45 MP, the class of a 48 MP main camera or a panorama.
+        let context=try XCTUnwrap(CGContext(data:nil,width:9000,height:5000,bitsPerComponent:8,bytesPerRow:9000,space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray:0.6,alpha:1);context.fill(CGRect(x:0,y:0,width:9000,height:5000))
+        let bytes=NSMutableData(),destination=try XCTUnwrap(CGImageDestinationCreateWithData(bytes,"public.jpeg" as CFString,1,nil))
+        CGImageDestinationAddImage(destination,try XCTUnwrap(context.makeImage()),nil);XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let imported=try await ImageImportService(assets:store.assets).importData(bytes as Data)
+        XCTAssertLessThanOrEqual(imported.width*imported.height,40_000_000);XCTAssertGreaterThan(imported.width*imported.height,36_000_000)
+        XCTAssertEqual(Double(imported.width)/Double(imported.height),1.8,accuracy:0.01)
+    }
+}
+
+extension ImageImportTests {
+    func testBoardPictureImportsAgainAsPlainPicture() async throws {
+        let assets=try AssetStore(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let board=try BoardPNGTests.board(payload:BoardPNGTests.payload(2_500_000),files:[BoardPNGTests.payload(1_500_000)])
+        let imported=try await ImageImportService(assets:assets).importData(board.original)
+        XCTAssertEqual(imported.width,560);XCTAssertEqual(imported.height,400)
+        for hash in [imported.assetHash,imported.previewAssetHash] {
+            let bytes=try await assets.read(hash:hash)
+            XCTAssertNil(BoardPNG.payload(in:bytes));XCTAssertNil(BoardPNG.format(in:bytes))
+            XCTAssertFalse(try BoardPNG.chunks(in:bytes).contains { ["mbBd","mbBf","mbBr","eXIf"].contains($0.type) })
+        }
+    }
+}

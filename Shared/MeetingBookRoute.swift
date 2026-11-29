@@ -3,10 +3,13 @@ import Foundation
 /// Match the complete wire spelling, before URLComponents can normalize hostile input.
 enum MeetingBookRoute: Equatable, Sendable {
     case new
+    /// The page last worked on, whatever the start setting says.
+    case continueWriting
     case note(noteID: UUID, pageID: UUID)
     static func parse(_ text: String) -> Self? {
         guard text.utf8.count <= 128 else { return nil }
         if text == "meetingbook://new" { return .new }
+        if text == "meetingbook://continue" { return .continueWriting }
         let prefix="meetingbook://note/"
         guard text.hasPrefix(prefix) else { return nil }
         let parts=text.dropFirst(prefix.count).components(separatedBy:"?page=")
@@ -16,11 +19,5 @@ enum MeetingBookRoute: Equatable, Sendable {
     private static func canonicalUUID(_ text:String) -> UUID? {
         guard text.utf8.count==36,let id=UUID(uuidString:text),id.uuidString.lowercased()==text else {return nil}
         return id
-    }
-    var url:URL {
-        switch self {
-        case .new: URL(string:"meetingbook://new")!
-        case let .note(note,page): URL(string:"meetingbook://note/\(note.uuidString.lowercased())?page=\(page.uuidString.lowercased())")!
-        }
     }
 }

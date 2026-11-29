@@ -96,3 +96,34 @@ extension NoteTransactionTests {
         let recovered=try await store.openNote(id:initial.note.id);XCTAssertEqual(recovered.note.createdAt,start);XCTAssertNotEqual(recovered.note.modifiedAt,later)
     }
 }
+
+extension NoteTransactionTests {
+    func testMoveKeepsIdentityRenumbersAndJournalsOnlyKnownEntities() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Move",contents:[PageContent(),PageContent(),PageContent()]),ids=note.note.pageIDs
+        let foreign=try await store.createNote(title:"Other",contents:[PageContent()])
+        try await store.setBookmark(pageID:ids[2],value:true)
+        let marked=try await store.openNote(id:note.note.id),known=Set(try await store.journal().map(\.id))
+        let moved=try await store.commit(NoteEditTransaction(snapshot:marked,changes:[.move(pageID:ids[2],after:nil)]))
+        XCTAssertEqual(moved.snapshot.note.pageIDs,[ids[2],ids[0],ids[1]]);XCTAssertEqual(moved.snapshot.pages.map(\.orderKey),[0,1,2])
+        XCTAssertEqual(moved.snapshot.pages[0].currentRevisionID,marked.pages[2].currentRevisionID);XCTAssertTrue(moved.snapshot.pages[0].bookmark)
+        // A move travels as the note's page list and the pages' order, which every build already syncs.
+        let operations=try await store.journal().filter { !known.contains($0.id) }
+        XCTAssertFalse(operations.isEmpty);for operation in operations { try operation.validate() }
+        XCTAssertEqual(Set(operations.map { $0.entity.split(separator:"/").last.map(String.init) ?? "" }).subtracting(["pages","order","timestamps"]),[])
+        let back=try await store.commit(NoteEditTransaction(snapshot:moved.snapshot,changes:[.move(pageID:ids[2],after:ids[1])]))
+        XCTAssertEqual(back.snapshot.note.pageIDs,ids)
+        let invalid: [(NoteSnapshot,[NoteChange],NotebookError)]=[
+            (moved.snapshot,[.move(pageID:ids[0],after:nil)],.revisionConflict),
+            (back.snapshot,[.move(pageID:ids[0],after:ids[0])],.invalidModel),
+            (back.snapshot,[.move(pageID:ids[0],after:foreign.pages[0].id)],.invalidModel),
+            (back.snapshot,[.move(pageID:foreign.pages[0].id,after:nil)],.invalidModel),
+            (back.snapshot,[.move(pageID:ids[0],after:ids[1]),.update(pageID:ids[0],content:PageContent(),reason:.edit)],.invalidModel)
+        ]
+        for (snapshot,changes,expected) in invalid {
+            let before=try await store.snapshot()
+            do { _ = try await store.commit(NoteEditTransaction(snapshot:snapshot,changes:changes));XCTFail("invalid move accepted") } catch { XCTAssertEqual(error as? NotebookError,expected) }
+            let after=try await store.snapshot();XCTAssertEqual(before,after)
+        }
+    }
+}

@@ -47,11 +47,7 @@ actor RestoreService {
         let reader=NotebookPackage(root:value.directory)
         let content=try await reader.inspect(url:value.source,directory:try PackageIO.directory(in:value.directory),policy:value.sizePolicy)
         try await reader.validateNativeAssets(content)
-        let capture=try await store.captureBackup()
-        guard capture.generation==value.generation else { await store.assets.releasePin(capture.pin);throw NotebookError.revisionConflict }
-        // A complete verified package is retained independently of disposable picker staging.
-        _ = try await NotebookPackage(root:safetyRoot).create(capture:capture,assets:store.assets)
-        guard try await store.snapshotGeneration()==value.generation else { throw NotebookError.revisionConflict }
+        // The package's files come in first: they repair a damaged file of the same content, and without that the safety copy below could not be written.
         for (hash,url) in content.assets {
             try Task.checkCancellation()
             let asset=try await store.assets.stage(data:Data(contentsOf:url),expectedHash:hash)
@@ -59,6 +55,11 @@ actor RestoreService {
             _ = try await store.assets.finalize(asset)
             guard try await store.snapshotGeneration()==value.generation else { throw NotebookError.revisionConflict }
         }
+        let capture=try await store.captureBackup()
+        guard capture.generation==value.generation else { await store.assets.releasePin(capture.pin);throw NotebookError.revisionConflict }
+        // A complete verified package is retained independently of disposable picker staging.
+        _ = try await NotebookPackage(root:safetyRoot).create(capture:capture,assets:store.assets)
+        guard try await store.snapshotGeneration()==value.generation else { throw NotebookError.revisionConflict }
         if let cloudScope {
             guard policy == .merge,let cloudGraphToken else {throw NotebookError.invalidModel}
             try await store.importChosenLocalLibrary(files:content.records,expectedScope:cloudScope,expectedGeneration:value.generation,expectedGraphToken:cloudGraphToken)
@@ -67,14 +68,19 @@ actor RestoreService {
 
 }
 
-enum TransferError: LocalizedError {
-    case openFontProject,unsavedWindows,pageTooLarge,activationUncertain
+enum TransferError: LocalizedError, Equatable {
+    case openFontProject,unsavedWindows,activationUncertain,largeBackupSwitch(String)
+    /// A large backup read with the standard limits fails with a text about versions or assets. The reason stays, and the switch that may help is named after it.
+    static func naming(_ error: Error,large: Bool) -> Error {
+        guard !large,let known=error as? NotebookError,known == .unsupportedVersion || known == .invalidAsset else { return error }
+        return TransferError.largeBackupSwitch(known.localizedDescription)
+    }
     var errorDescription: String? {
         switch self {
         case .activationUncertain: String(localized:"Recovery selection was written, but durability could not be confirmed. Both libraries were kept. Close and reopen MeetingBook to inspect the selected library.")
         case .openFontProject: String(localized:"Close Font Studio in every window before restoring. Save or export any unsaved character first.")
         case .unsavedWindows: String(localized:"Another editor has unsaved or pending work. Save or export it in that window before restoring. Your drafts are still here.")
-        case .pageTooLarge: String(localized:"This page exceeds the export limit of 40 million decoded image pixels. Export a notebook package to preserve all originals.")
+        case .largeBackupSwitch(let reason): reason+" "+String(localized:"If it is a large backup of your own, turn on “Allow large MeetingBook backups” and inspect it again.")
         }
     }
 }
@@ -128,14 +134,19 @@ actor ColdRecoveryService {
         let prior=try pointerBytes(),id=UUID(),root=directory.appendingPathComponent(id.uuidString.lowercased())
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:AssetStore.protection)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false,attributes:AssetStore.protection)
-        let store=try await NotebookStore.open(root:root)
-        let restore=RestoreService(store:store,root:root.appendingPathComponent("Transfers/Temporary/Imports"),safetyRoot:root.appendingPathComponent("RecoveryPackages"))
-        let preview=try await restore.inspectImport(url:url,sizePolicy:sizePolicy)
-        candidates[preview.id]=Candidate(rootID:id,root:root,store:store,restore:restore,preview:preview,priorPointer:prior)
-        return preview
+        do {
+            let store=try await NotebookStore.open(root:root)
+            let restore=RestoreService(store:store,root:root.appendingPathComponent("Transfers/Temporary/Imports"),safetyRoot:root.appendingPathComponent("RecoveryPackages"))
+            let preview=try await restore.inspectImport(url:url,sizePolicy:sizePolicy)
+            candidates[preview.id]=Candidate(rootID:id,root:root,store:store,restore:restore,preview:preview,priorPointer:prior)
+            return preview
+        } catch {
+            // A rejected package must not stay behind as an empty library in the list of retained libraries.
+            try? FileManager.default.removeItem(at:root);throw error
+        }
     }
     func discard(_ preview: ImportPreview) async throws {
-        if let value=candidates.removeValue(forKey:preview.id) { try await value.restore.discard(preview) }
+        if let value=candidates.removeValue(forKey:preview.id) { try await value.restore.discard(preview);try FileManager.default.removeItem(at:value.root) }
     }
     func activate(_ preview: ImportPreview) async throws {
         guard let candidate=candidates.removeValue(forKey:preview.id),candidate.preview==preview else { throw NotebookError.invalidModel }

@@ -10,7 +10,7 @@ import MeetingBookCore
     struct DraftLease: Sendable { let pageID: UUID;let baseRevisionID: UUID;let generation: UInt64;let content: PageContent }
     private struct Action {
         let before: NoteSnapshot;let after: NoteSnapshot
-        let beforeSelection: TextSelection?;var afterSelection: TextSelection?
+        var beforeSelection: TextSelection?;var afterSelection: TextSelection?
     }
     #if DEBUG
     var lastPaginationMS:Double?
@@ -19,13 +19,22 @@ import MeetingBookCore
     private(set) var snapshot: NoteSnapshot { didSet {refreshProtection()} }
     private(set) var drafts: [UUID:Draft] { didSet {refreshProtection()} }
     private(set) var activePageID: UUID
-    private(set) var mode: Mode = .reading
+    // Every change of mode ends a choice made while reading unless it leads to Select mode, also where the mode is set without setMode.
+    private(set) var mode: Mode = .reading { didSet { if mode != .selecting { chosenWhileReading=false } } }
     private(set) var isUnavailable=false
     var largerReadingView=false
+    /// A picture tapped or held in reading is moved in Select mode; letting it go returns to reading. Any other mode ends it.
+    var chosenWhileReading=false
+    /// Whether the page is drawn in the larger reading view. A picture chosen while reading keeps that scale, so choosing it does not make the page jump.
+    var enlarged: Bool { (mode == .reading || chosenWhileReading) && largerReadingView }
+    /// How far the reader has pinched into the page; 1 shows the whole page. Not saved, and a page change starts at 1 again.
+    var zoom: CGFloat=1
     var selectedElementID: UUID?
     struct TextSelection {let pageID: UUID;let blockID: UUID;let range: NSRange}
     @ObservationIgnored var textSelection: TextSelection?
     @ObservationIgnored var pendingTextSelection: TextSelection?
+    /// The page whose ink and images the live canvas has finished loading; a turn snapshot waits for it before it gives way.
+    @ObservationIgnored var loadedPageID: UUID?
     var activeRegionID: UUID?
     var selectedFontVersionID: UUID?
     var textDefaults=TextDefaults()
@@ -33,7 +42,17 @@ import MeetingBookCore
     /// Session-owned publication epochs also invalidate receipts held by old controllers.
     private var assetEpochs: [UUID:UInt64]=[:]
     private var assetWriteEpochs: [UUID:UInt64]=[:]
-    var fingerDrawing=false
+    /// The board open over this note. Its page counts as leased, so sync, restore and a book switch leave the page alone until the board is saved.
+    var board: OpenBoard? { didSet {refreshProtection()} }
+    /// Asset hashes that page loads found to be boards.
+    var boardAssets=Set<String>()
+    /// Said once on screen: a draft came back after a crash or a failed save.
+    var boardNotice: String?
+    /// A board with a draft of an earlier state of it. It opens once the user says what becomes of the draft.
+    var boardChoice: UUID?
+    @ObservationIgnored var recoveredBoards=false
+    /// The eraser instead of the pen. Erase in the mode menu sets it, and so does a choice in the system palette.
+    var erasing=false
     private var activeStroke=false
     var strokeActive:Bool {
         get {activeStroke}
@@ -42,6 +61,9 @@ import MeetingBookCore
     var navigationLocked=false
     var retainsTypingFocusDuringTurn=false
     private(set) var busy=false
+    /// True while the autosave writes the drafts to the store. Nothing on the page changes then, so the pen may go on drawing.
+    /// A save that another operation runs first (clear, remove, insert) keeps the pen still: that operation reads the drafts right after it.
+    private(set) var savingDrafts=false
     private var textCommitTask: Task<Void,Error>?
     private struct Pagination {
         let pageID: UUID
@@ -58,11 +80,14 @@ import MeetingBookCore
     @ObservationIgnored private var storageLease: StorageLease?
     @ObservationIgnored private var publicationLeases:[UUID:StorageLease]=[:]
     private var cursor=0
+    /// Inside `oneUndoStep`: false until its first step is recorded, then true. nil outside.
+    @ObservationIgnored private var joining: Bool?
     private var retainedHeads: [UUID:UUID]=[:]
     @ObservationIgnored var didCommit: ((NoteSnapshot) -> Void)?
     @ObservationIgnored private var autosave: Task<Void,Never>?
-    var canUndo: Bool { cursor>0 && !busy }
-    var canRedo: Bool { cursor<history.count && !busy }
+    /// An open board covers its page, so the book's undo waits until it is closed.
+    var canUndo: Bool { cursor>0 && !busy && board == nil }
+    var canRedo: Bool { cursor<history.count && !busy && board == nil }
     private var activeTextSelection: TextSelection? {
         guard mode == .typing,let textSelection,selectedElementID == textSelection.blockID,activePageID == textSelection.pageID else {return nil}
         return textSelection
@@ -70,7 +95,7 @@ import MeetingBookCore
     var activeContent: PageContent { drafts[activePageID]!.content }
     var saveState: SaveState { drafts[activePageID]?.state ?? .saved }
     /// A dirty/marked/stroking page is leased by this window and must never be replaced by sync.
-    var leasedPageIDs: Set<UUID> { Set(drafts.filter { $0.value.state != .saved || $0.value.markedText }.keys).union(strokeActive ? [activePageID] : []).union(pagination.map {[$0.pageID]+$0.continuationIDs} ?? []) }
+    var leasedPageIDs: Set<UUID> { Set(drafts.filter { $0.value.state != .saved || $0.value.markedText }.keys).union(strokeActive ? [activePageID] : []).union(pagination.map {[$0.pageID]+$0.continuationIDs} ?? []).union(board.map {[$0.pageID]} ?? []) }
     var draftLeases: [DraftLease] {
         snapshot.pages.compactMap { page in
             guard leasedPageIDs.contains(page.id),let draft=drafts[page.id] else { return nil }
@@ -116,6 +141,8 @@ import MeetingBookCore
         guard !isUnavailable || mode == .reading else {throw NotebookError.notFound}
         if mode == .drawing && self.mode != .drawing { try await leave() }
         self.mode=mode
+        // Back in drawing mode the pen draws: an eraser left on would rub out the first stroke.
+        if mode != .drawing { erasing=false }
     }
     func setBookmark(pageID: UUID,value: Bool) async throws {
         try await store.setBookmark(pageID:pageID,value:value)
@@ -124,6 +151,8 @@ import MeetingBookCore
     func select(pageID: UUID) {
         guard !strokeActive, drafts[pageID] != nil else { return }
         activePageID=pageID;selectedElementID=nil;activeRegionID=nil;pendingTextSelection=nil
+        // A picture chosen while reading belongs to its page; elsewhere the reader reads again, not Select mode with nothing chosen.
+        if chosenWhileReading { mode = .reading }
     }
     func setDraft(_ content: PageContent, pageID: UUID, markedText: Bool = false) {
         store.protection.locked {
@@ -132,12 +161,12 @@ import MeetingBookCore
             autosave?.cancel()
             guard !markedText,!isUnavailable else { return }
             autosave=Task { [weak self] in
-                do { try await Task.sleep(for:.milliseconds(500));try Task.checkCancellation();try await self?.flush() }
+                do { try await Task.sleep(for:.milliseconds(500));try Task.checkCancellation();try await self?.flush(keepingInk:true) }
                 catch is CancellationError {} catch { self?.errorMessage=error.localizedDescription }
             }
         }
     }
-    func flush() async throws {
+    func flush(keepingInk: Bool = false) async throws {
         if isUnavailable {if !leasedPageIDs.isEmpty {throw NotebookError.revisionConflict};return}
         if let task=textCommitTask {try await task.value}
         if let pending=pagination {try await commitText(blockID:pending.blockID,pageID:pending.pageID)}
@@ -151,7 +180,7 @@ import MeetingBookCore
         for (id,draft) in dirty {
             for block in draft.content.textBlocks {
                 if try paginationChunks(block:block,content:draft.content,pageID:id).count>1 {
-                    try await commitText(blockID:block.id,pageID:id);try await flush();return
+                    try await commitText(blockID:block.id,pageID:id);try await flush(keepingInk:keepingInk);return
                 }
             }
         }
@@ -160,6 +189,7 @@ import MeetingBookCore
         lastPaginationMS=Double(paginationDuration.seconds)*1000+Double(paginationDuration.attoseconds)/1e15
         #endif
         let changes=dirty.map { NoteChange.update(pageID:$0.key,content:$0.value.content,reason:.edit) }
+        savingDrafts=keepingInk;defer { savingDrafts=false }
         try await perform(changes)
     }
     func leave() async throws {
@@ -199,10 +229,18 @@ import MeetingBookCore
                 else { drafts[page.id]=Draft(content:page.content,generation:generations[page.id] ?? 0) }
             }
             for id in receipt.removedPageIDs { drafts.removeValue(forKey:id) }
-            if drafts[activePageID] == nil { activePageID=snapshot.pages[0].id }
+            if drafts[activePageID] == nil {
+                // Stay beside the removed page; page 1 would throw the reader back to the start of the note.
+                let index=before.note.pageIDs.firstIndex(of:activePageID) ?? 0,ids=snapshot.note.pageIDs
+                activePageID=ids[min(max(index-1,0),ids.count-1)];selectedElementID=nil
+            }
             if recordUndo {
-                history=Array(history.prefix(cursor));history.append(Action(before:before,after:receipt.snapshot,beforeSelection:beforeSelection,afterSelection:clampedSelection(activeTextSelection,in:receipt.snapshot)))
-                if history.count>100 { history.removeFirst(history.count-100) };cursor=history.count
+                let afterSelection=clampedSelection(activeTextSelection,in:receipt.snapshot)
+                if joining == true,cursor == history.count,let last=history.last { history[cursor-1]=Action(before:last.before,after:receipt.snapshot,beforeSelection:last.beforeSelection,afterSelection:afterSelection) }
+                else {
+                    history=Array(history.prefix(cursor));history.append(Action(before:before,after:receipt.snapshot,beforeSelection:beforeSelection,afterSelection:afterSelection))
+                    if history.count>100 { history.removeFirst(history.count-100) };cursor=history.count;if joining != nil { joining=true }
+                }
             }
             didCommit?(receipt.snapshot)
         } catch {
@@ -215,15 +253,18 @@ import MeetingBookCore
         }
     }
     func insert(templates: [TemplateInstance], after: UUID?) async throws {
-        try await insert(contents:templates.map { var content=PageContent();content.template=$0;return content },after:after)
+        // A page inserted beside the current one continues its paper, ink, size and ruling instead of the model defaults.
+        try await insert(contents:templates.map { var content=PageContent();content.template=$0;content.version=activeContent.version;content.style=activeContent.style;if !$0.supportsPaperRuling {content.style.ruling=nil};return content },after:after)
     }
-    func insert(contents: [PageContent], after: UUID?) async throws {
-        try await flush();var anchor=after;var changes: [NoteChange]=[]
+    /// Returns the first of the inserted pages.
+    @discardableResult func insert(contents: [PageContent], after: UUID?) async throws -> UUID? {
+        try await flush();var anchor=after;var changes: [NoteChange]=[];var first: UUID?
         for content in contents {
             try content.validate()
-            let id=UUID();changes.append(.insert(id:id,content:content,after:anchor));anchor=id
+            let id=UUID();changes.append(.insert(id:id,content:content,after:anchor));anchor=id;first=first ?? id
         }
         try await perform(changes)
+        return first
     }
     func paste(content: PageContent, fonts: [FontVersion] = [],completingAssetToken: UUID? = nil) async throws {
         let anchor:UUID
@@ -235,33 +276,198 @@ import MeetingBookCore
         for block in content.textBlocks { try TextBlockView(block:block,content:content,versions:versions+fonts).validateVisibleContent() }
         try await perform([.insert(id:UUID(),content:content,after:anchor)],importedFonts:fonts,completingAssetToken:completingAssetToken)
     }
-    func importImage(completingAssetToken token: UUID,load: () async throws -> Data?) async throws {
+    func importImage(completingAssetToken token: UUID,offset: Int=0,load: () async throws -> Data?) async throws {
         defer { endAssetWrite(token) }
         try Task.checkCancellation()
-        if let data=try await load() { try Task.checkCancellation();try await importImage(data,completingAssetToken:token) }
+        if let data=try await load() { try Task.checkCancellation();try await importImage(data,completingAssetToken:token,offset:offset) }
     }
-    func importImage(_ data: Data,completingAssetToken: UUID? = nil) async throws {
+    /// `offset` counts the pictures inserted together before this one; each steps down and right, so none hides the one before.
+    func importImage(_ data: Data,completingAssetToken: UUID? = nil,offset: Int=0) async throws {
         let token=completingAssetToken ?? beginAssetWrite(pageID:activePageID)
         defer { if completingAssetToken == nil { endAssetWrite(token) } }
         guard let pageID=pendingAssetWrites[token],assetWriteEpochs[token] == assetEpochs[pageID,default:0] else { throw NotebookError.revisionConflict }
         let imported=try await ImageImportService(assets:store.assets).importData(data)
         guard assetWriteEpochs[token] == assetEpochs[pageID,default:0],var content=drafts[pageID]?.content else { throw NotebookError.revisionConflict }
         content.prepareForEditing()
-        let scale=min(608/Double(imported.width),600/Double(imported.height))
-        var image=ImageElement(frame:.init(x:56,y:64,width:Double(imported.width)*scale,height:Double(imported.height)*scale),zIndex:(content.textBlocks.map(\.zIndex)+content.images.map(\.zIndex)).max().map { $0+1 } ?? 0,assetHash:imported.assetHash,altText:"")
+        // A small picture keeps its size; blown up to the page width it would be a blur over the text.
+        let shift=24*Double(min(max(offset,0),9)),scale=min(1,(608-shift)/Double(imported.width),(600-shift)/Double(imported.height))
+        var image=ImageElement(frame:.init(x:56+shift,y:64+shift,width:Double(imported.width)*scale,height:Double(imported.height)*scale),zIndex:(content.textBlocks.map(\.zIndex)+content.images.map(\.zIndex)).max().map { $0+1 } ?? 0,assetHash:imported.assetHash,altText:"")
         image.previewAssetHash=imported.previewAssetHash;content.images.append(image)
         try await perform([.update(pageID:pageID,content:content,reason:.edit)],completingAssetToken:token)
+    }
+    /// One page edit puts a board's rendering on its page: the element that still shows `start` takes the new hashes and keeps frame, layer and alt text.
+    /// Without one (a new board, or the element gone or changed meanwhile) the board goes on as a new picture, on the last page if its own is gone: a board is never dropped.
+    @discardableResult func placeBoard(pageID: UUID,elementID: UUID?,start: String?,original: Data,preview: Data,completingAssetToken token: UUID) async throws -> UUID {
+        let stagedOriginal=try await store.assets.stage(data:original),stagedPreview=try await store.assets.stage(data:preview)
+        let originalHash=try await store.assets.finalize(stagedOriginal),previewHash=try await store.assets.finalize(stagedPreview)
+        guard let page=drafts[pageID] != nil ? pageID : snapshot.note.pageIDs.last,var content=drafts[page]?.content else { throw NotebookError.notFound }
+        content.prepareForEditing()
+        let old=content.images.first { $0.id == elementID }
+        var id: UUID
+        if let index=content.images.firstIndex(where: { $0.id == elementID && $0.assetHash == start }) {
+            content.images[index].assetHash=originalHash;content.images[index].previewAssetHash=previewHash;id=content.images[index].id
+        } else {
+            // Beside the element it came from, so both stay in sight.
+            let frame=old.map { PageRect(x:min($0.frame.x+24,720-$0.frame.width),y:min($0.frame.y+24,1000-$0.frame.height),width:$0.frame.width,height:$0.frame.height) } ?? PageRect(x:80,y:80,width:560,height:400)
+            var image=ImageElement(frame:frame,zIndex:(content.textBlocks.map(\.zIndex)+content.images.map(\.zIndex)).max().map { $0+1 } ?? 0,assetHash:originalHash,altText:old?.altText ?? "")
+            image.previewAssetHash=previewHash;content.images.append(image);id=image.id
+        }
+        try await perform([.update(pageID:page,content:content,reason:.edit)],completingAssetToken:token)
+        return id
+    }
+    /// One page edit turns a picture by `degrees` clockwise: both files are baked anew from the original it carries, with the look it has, and the frame becomes the turned box around the same centre.
+    /// Saved first, so a move just made stays an undo step of its own. A board never turns. Each bake gives back the stored picture and the style its file names now, with the width the look is drawn for.
+    @discardableResult func rotateImage(_ id: UUID,by degrees: Double) async throws -> (hash: String,style: PictureStyle)? { try await bakeImage(id) { try PictureRotation.bake($0,by:degrees,frame:$1,stretch:$2) } }
+    /// One page edit gives a picture a frame line, corners, a shadow or an opacity as the board gives an image, baked the same way; the frame makes room for the shadow around the same centre.
+    @discardableResult func formatImage(_ id: UUID,style: PictureStyle) async throws -> (hash: String,style: PictureStyle)? {
+        do { return try await bakeImage(id) { try PictureRotation.bake($0,by:0,style:style,frame:$1,stretch:$2) } } catch PictureRotation.Refusal.tooLarge { throw PictureRotation.Refusal.tooLargeToFormat }
+    }
+    /// One page edit gives a picture the box a finger scaled it to and bakes its look anew at that size, so the frame line, corners and shadow have their size in points again, as on the board. The canvas asks for it only once a pull leaves `PictureRotation.lookBand`.
+    @discardableResult func resizeImage(_ id: UUID,to frame: PageRect) async throws -> (hash: String,style: PictureStyle)? {
+        do { return try await bakeImage(id,to:frame) { try PictureRotation.bake($0,by:0,frame:$1,stretch:$2) } } catch PictureRotation.Refusal.tooLarge { throw PictureRotation.Refusal.tooLargeToFormat }
+    }
+    /// `bake` gets the stored picture, the box to bake for in points and that box's width over the width the picture's look was drawn for.
+    private func bakeImage(_ id: UUID,to wanted: PageRect?=nil,_ bake: @escaping @Sendable (Data,CGSize,Double) throws -> PictureRotation.Baked) async throws -> (hash: String,style: PictureStyle)? {
+        // Taken before the flush awaits: a page turned meanwhile would be another page.
+        let pageID=activePageID
+        // A save that is running ends by itself; a move or a pull within the band leaves one behind half a second later.
+        while busy { try await Task.sleep(for:.milliseconds(10)) }
+        try await flush()
+        let token=beginAssetWrite(pageID:pageID);defer { endAssetWrite(token) }
+        guard let element=drafts[pageID]?.content.images.first(where: { $0.id == id }) else { return nil }
+        let start=element.assetHash,box=wanted ?? element.frame,size=CGSize(width:box.width,height:box.height),png=try await store.assets.read(hash:start)
+        guard BoardPNG.format(in:png) == nil else { return nil }
+        // The shadow's share of the box counts from the width the look was drawn for: a pull within the band, or an older version, scaled the frame without a bake.
+        let stretch=box.width/(PictureRotation.style(in:png)?.bw ?? element.frame.width)
+        let baked=try await Task.detached { try bake(png,size,stretch) }.value
+        guard wanted != nil || baked.angle != baked.from || baked.style != baked.was.look else { return nil }
+        let original=try await store.assets.stage(data:baked.original),preview=try await store.assets.stage(data:baked.preview)
+        let originalHash=try await store.assets.finalize(original),previewHash=try await store.assets.finalize(preview)
+        guard assetWriteEpochs[token] == assetEpochs[pageID,default:0],var content=drafts[pageID]?.content else { throw NotebookError.revisionConflict }
+        content.prepareForEditing()
+        guard let index=content.images.firstIndex(where: { $0.id == id && $0.assetHash == start }) else { throw NotebookError.revisionConflict }
+        let old=wanted ?? content.images[index].frame
+        let frame=PictureRotation.frame(CGRect(x:old.x,y:old.y,width:old.width,height:old.height),size:baked.size,from:baked.from,to:baked.angle,padFrom:baked.padFrom,padTo:baked.style.padding)
+        content.images[index].assetHash=originalHash;content.images[index].previewAssetHash=previewHash
+        content.images[index].frame = .init(x:frame.minX,y:frame.minY,width:frame.width,height:frame.height)
+        try await perform([.update(pageID:pageID,content:content,reason:.edit)],completingAssetToken:token)
+        return (originalHash,PictureRotation.style(in:baked.preview) ?? baked.style)
     }
     func setAltText(_ text: String) {
         var content=activeContent
         guard text.utf8.count<=10000,let index=content.images.firstIndex(where: { $0.id == selectedElementID }) else { return }
         content.images[index].altText=text;setDraft(content,pageID:activePageID)
     }
+    func removeSelectedImage() {
+        var content=activeContent
+        guard let id=selectedElementID,content.images.contains(where: { $0.id == id }) else { return }
+        content.images.removeAll { $0.id == id };setDraft(content,pageID:activePageID);selectedElementID=nil
+    }
     func remove(pageID: UUID) async throws { try await flush();try await perform([.remove(pageID:pageID)]) }
+    /// The page takes the place of the target: before it when moved back, after it when moved forward. A target outside this note changes nothing.
+    func move(pageID: UUID, to target: UUID) async throws {
+        try await flush();let ids=snapshot.note.pageIDs
+        guard pageID != target,let from=ids.firstIndex(of:pageID),let to=ids.firstIndex(of:target) else { return }
+        try await perform([.move(pageID:pageID,after:from<to ? target : to == 0 ? nil : ids[to-1])])
+    }
     func clear(pageID: UUID) async throws {
         try await flush();guard var content=drafts[pageID]?.content else { throw NotebookError.notFound }
         content.textBlocks=[];content.images=[];content.drawingAssetHash=nil
         try await perform([.update(pageID:pageID,content:content,reason:.clear)])
+    }
+    /// The page with the date as typed text on its first free line: the uppermost writing region, below a picture standing at its top.
+    /// A block that begins on that line gets the date as a line of its own above its text, as long as the date keeps to one row there and the text still fits in the block; otherwise the date passes to the next line.
+    /// A one-line field already written, or too narrow for the date, passes to the next region.
+    /// Where pictures lie over every line, as on an imported PDF page, the date goes on the first line over the picture. Nil on a full page.
+    func dated(_ page: PageContent,with date: String) -> PageContent? { dateLine(page,date:date,removing:false,overPictures:Self.pictured(page)) }
+    /// The page without the date on the line "Add date" writes to, or nil when that line holds none. A date written anywhere else is the user's own text,
+    /// except on a page that pictures fill: there the date may have been moved, and a block that begins with a date is the page's date.
+    func undated(_ page: PageContent) -> PageContent? { dateLine(page,date:Date.now.formatted(date:.long,time:.omitted),removing:true,overPictures:Self.pictured(page)) }
+    /// Whether pictures leave no line free, by the rule that keeps the date off a picture. A page with a free line never takes the date over a picture.
+    static func pictured(_ page: PageContent) -> Bool {
+        page.template.writingRegions.allSatisfy { region in region.baselines.allSatisfy { line in page.images.contains { $0.frame.x<region.frame.x+region.frame.width && $0.frame.x+$0.frame.width>region.frame.x && line>$0.frame.y && line<$0.frame.y+$0.frame.height+PageCanvasController.lineHeadroom } } }
+    }
+    private func dateLine(_ page: PageContent,date: String,removing: Bool,overPictures: Bool) -> PageContent? {
+        var content=page;content.prepareForEditing()
+        func without(_ index: Int) -> PageContent {
+            let block=content.textBlocks[index],first=block.text.prefix { $0 != "\n" }
+            if first.endIndex == block.text.endIndex {
+                content.textBlocks.remove(at:index)
+                // The blocks the date had cut short get their room back.
+                for i in content.textBlocks.indices where content.textBlocks[i].writingRegionID == block.writingRegionID && abs(content.textBlocks[i].frame.y+content.textBlocks[i].frame.height-block.frame.y)<0.5 { content.textBlocks[i].frame.height += block.frame.height }
+            } else { content.textBlocks[index].text=String(block.text[block.text.index(after:first.endIndex)...]) }
+            return content
+        }
+        // On a page that pictures fill, a block that begins with a date is the page's date wherever a finger moved it since. Text a higher picture hides does not count.
+        if overPictures,let index=content.textBlocks.indices.filter({ index in
+            let block=content.textBlocks[index]
+            return Self.isDate(block.text.prefix { $0 != "\n" }) && !content.images.contains { $0.zIndex>block.zIndex && $0.frame.x<block.frame.x+block.frame.width && $0.frame.x+$0.frame.width>block.frame.x && $0.frame.y<=block.frame.y && block.frame.y<$0.frame.y+$0.frame.height }
+        }).min(by: { content.textBlocks[$0].frame.y<content.textBlocks[$1].frame.y }) { return removing ? without(index) : nil }
+        for region in content.template.writingRegions.sorted(by: { $0.frame.y<$1.frame.y }) {
+            let left=region.frame.x,right=left+region.frame.width,foot=region.frame.y+region.frame.height,origin=region.baselines.first ?? region.frame.y
+            // The date block spans the whole region, so any picture across it counts, not only one near the left edge as for a tap.
+            let pictures=content.images.filter { $0.frame.x<right && $0.frame.x+$0.frame.width>left }
+            func covering(_ line: Int) -> [ImageElement] { pictures.filter { region.baselines[line]>$0.frame.y && region.baselines[line]<$0.frame.y+$0.frame.height+PageCanvasController.lineHeadroom } }
+            // A block of an older page has no region and counts where it lies.
+            let across=content.textBlocks.indices.filter { let block=content.textBlocks[$0];return block.writingRegionID.map { $0 == region.id } ?? (block.frame.x<right && block.frame.x+block.frame.width>left && block.frame.y<foot && block.frame.y+block.frame.height>region.frame.y) }
+            func written(_ index: Int) -> Double { content.textBlocks[index].frame.y+Double(TextBlockView(block:content.textBlocks[index],content:content,versions:versions).usedHeight) }
+            func fits(_ block: TextBlock) -> Bool { (try? TextBlockView.paginate(block:block,content:content,versions:versions).count) == 1 }
+            // Over pictures the new block takes the top zIndex and is drawn above them.
+            for line in region.baselines.indices where overPictures || covering(line).isEmpty {
+                let y=region.frame.y+(region.baselines[line]-origin)
+                if let index=across.filter({ abs(content.textBlocks[$0].frame.y-y)<0.5 }).min(by: { content.textBlocks[$0].frame.x<content.textBlocks[$1].frame.x }) {
+                    let block=content.textBlocks[index],first=block.text.prefix { $0 != "\n" }
+                    // Text a picture was laid over later is out of sight: it neither takes the date nor counts as one.
+                    if covering(line).contains(where: { $0.zIndex>block.zIndex }) { continue }
+                    if Self.isDate(first) {
+                        return removing ? without(index) : nil
+                    }
+                    // A narrow block would wrap the date over several rows, and a full one would push its own text onto a new page.
+                    var alone=block,prepended=block;alone.text=date;alone.frame.height=region.baselines[line]-block.frame.y+0.5;prepended.text=date+"\n"+block.text
+                    guard fits(alone),fits(prepended) else { continue }
+                    if removing { return nil }
+                    content.textBlocks[index]=prepended;return content
+                }
+                // Text that begins higher up, under a picture laid over it later, may still reach down to this line.
+                let above=across.filter { content.textBlocks[$0].frame.y<y && content.textBlocks[$0].frame.y+content.textBlocks[$0].frame.height>y }
+                if above.contains(where: { written($0)>y+0.5 }) { continue }
+                for index in above { content.textBlocks[index].frame.height=y-content.textBlocks[index].frame.y }
+                var bottom=across.map { content.textBlocks[$0].frame.y }.filter { $0>y }.min() ?? foot
+                if region.baselines[line]>bottom { bottom=foot }
+                var block=TextBlock(text:date,frame:.init(x:left,y:y,width:region.frame.width,height:bottom-y),zIndex:(content.textBlocks.map(\.zIndex)+content.images.map(\.zIndex)).max().map { $0+1 } ?? 0,fontVersionID:selectedFontVersionID)
+                block.fontSize=textDefaults.fontSize;block.ink=textDefaults.ink;block.fontCatalogID=textDefaults.fontCatalogID;block.writingRegionID=region.id;block.baselineIndex=line
+                guard region.baselines.count>1 || fits(block) else { break }
+                if removing { return nil }
+                content.textBlocks.append(block);return content
+            }
+        }
+        return nil
+    }
+    /// Only a line that formats back to itself counts, so a lenient parse never takes ordinary text for a date.
+    static func isDate(_ line: Substring,locale: Locale = .autoupdatingCurrent) -> Bool {
+        let style=Date.FormatStyle(date:.long,time:.omitted,locale:locale)
+        return (try? style.parse(String(line))).map { $0.formatted(style) == line } ?? false
+    }
+    func insertDate(_ date: String) async throws { guard try datable() else { return };try await flush();if let content=dated(activeContent,with:date) { try await commitDate(content) } }
+    func removeDate() async throws { guard try datable() else { return };try await flush();if let content=undated(activeContent) { try await commitDate(content) } }
+    // An open composition would be saved half finished, and its view would write the old text back when it ends. On an unavailable page the date would show but never be saved.
+    private func datable() throws -> Bool {
+        guard !drafts.values.contains(where: \.markedText) else { throw NotebookError.revisionConflict }
+        return !isUnavailable && !frozenPageIDs.contains(activePageID)
+    }
+    /// One undo step. The date line comes or goes above the caret, which keeps its place in the text below it instead of its old offset.
+    /// The pending selection is set before the draft, so the canvas finds both on the refresh the draft brings.
+    private func commitDate(_ content: PageContent) async throws {
+        let before=clampedSelection(activeTextSelection,in:snapshot)
+        if let selection=textSelection,selection.pageID == activePageID,let old=activeContent.textBlocks.first(where: { $0.id == selection.blockID })?.text.utf16.count {
+            if let new=content.textBlocks.first(where: { $0.id == selection.blockID })?.text.utf16.count {
+                let location=min(max(0,selection.range.location+new-old),new)
+                textSelection=TextSelection(pageID:selection.pageID,blockID:selection.blockID,range:NSRange(location:location,length:min(selection.range.length,new-location)));pendingTextSelection=textSelection
+            } else { textSelection=nil;if selectedElementID == selection.blockID {selectedElementID=nil} }
+        }
+        setDraft(content,pageID:activePageID);try await flush()
+        // The step recorded the moved caret as its own; Undo puts back the caret as it stood before the date came or went.
+        if cursor>0 { history[cursor-1].beforeSelection=before }
     }
     func duplicate(pageID: UUID) async throws {
         try await flush();guard let content=drafts[pageID]?.content else { throw NotebookError.notFound }
@@ -320,7 +526,11 @@ import MeetingBookCore
     func commitText(blockID: UUID, pageID: UUID) async throws {
         while let task=textCommitTask {try await task.value}
         guard let draft=drafts[pageID],draft.state != .saved,!draft.markedText,let block=draft.content.textBlocks.first(where: {$0.id == blockID}),
-              try pagination != nil || paginationChunks(block:block,content:draft.content,pageID:pageID).count>1 else {return}
+              try pagination != nil || paginationChunks(block:block,content:draft.content,pageID:pageID).count>1 else {
+            // A pagination that has stored nothing holds nothing. Left standing after its block was taken back, it refused every later save.
+            if pagination?.blockID == blockID,pagination?.undoIndex == nil {pagination=nil}
+            return
+        }
         if let pending=pagination, pending.pageID != pageID || pending.blockID != blockID {return}
         let task=Task { @MainActor in
             defer {self.textCommitTask=nil}
@@ -388,10 +598,14 @@ import MeetingBookCore
         guard !drafts.values.contains(where: { $0.state != .saved || $0.markedText }) else { throw NotebookError.revisionConflict }
         let wanted=Set(desired.note.pageIDs),current=Set(snapshot.note.pageIDs)
         var changes=snapshot.note.pageIDs.filter { !wanted.contains($0) }.map { NoteChange.remove(pageID:$0) }
-        var anchor: UUID?
-        for page in desired.pages {
-            if !current.contains(page.id) { changes.append(.restore(pageID:page.id,after:anchor)) }
-            else if try encoder.encode(snapshot.pages.first(where: { $0.id == page.id })!.content) != encoder.encode(page.content) { changes.append(.update(pageID:page.id,content:page.content,reason:.recovery)) }
+        var anchor: UUID?,order=snapshot.note.pageIDs.filter(wanted.contains)
+        // The pages before this one already stand as wanted, so its place is its offset; the store applies the changes in the same sequence.
+        for (position,page) in desired.pages.enumerated() {
+            if !current.contains(page.id) { changes.append(.restore(pageID:page.id,after:anchor));order.insert(page.id,at:position) }
+            else {
+                if order[position] != page.id { changes.append(.move(pageID:page.id,after:anchor));order.removeAll { $0 == page.id };order.insert(page.id,at:position) }
+                if try encoder.encode(snapshot.pages.first(where: { $0.id == page.id })!.content) != encoder.encode(page.content) { changes.append(.update(pageID:page.id,content:page.content,reason:.recovery)) }
+            }
             anchor=page.id
         }
         // A saved no-op still has a history cursor, but needs no empty store transaction.
@@ -410,6 +624,17 @@ import MeetingBookCore
         guard let selection=clampedSelection(selection,in:snapshot) else {return}
         activePageID=selection.pageID;selectedElementID=selection.blockID;textSelection=selection;pendingTextSelection=selection
     }
+    /// Everything `body` records is undone and redone in one step. Typing not saved yet is saved first, as a step of its own.
+    /// A body given up with CancellationError leaves the page as it was: what it recorded is taken back, and no redo brings it again.
+    func oneUndoStep(_ body: @MainActor () async throws -> Void) async throws {
+        try await leave()
+        joining=false;defer { joining=nil }
+        do { try await body() } catch is CancellationError {
+            // Only a step that recorded something has an entry of its own; without one, undo would take the user's last step.
+            if joining == true { joining=nil;try await undo();history=Array(history.prefix(cursor)) }
+            throw CancellationError()
+        }
+    }
     func undo() async throws { guard canUndo else { return };guard !hasCurrentAssetWrites else { throw EditorOperationError.inProgress };try await restore(history[cursor-1].before);cursor -= 1;restoreSelection(history[cursor].beforeSelection) }
     func redo() async throws { guard canRedo else { return };guard !hasCurrentAssetWrites else { throw EditorOperationError.inProgress };try await restore(history[cursor].after);restoreSelection(history[cursor].afterSelection);cursor += 1 }
     /// Explicit user action only. Saved revisions remain in store history; in-memory Undo is retired.
@@ -418,7 +643,7 @@ import MeetingBookCore
         history=[];cursor=0
     }
     private func markUnavailable() {
-        isUnavailable=true;mode = .reading;autosave?.cancel()
+        isUnavailable=true;mode = .reading;erasing=false;autosave?.cancel()
         for id in leasedPageIDs {drafts[id]?.state = .conflict}
         errorMessage=NotebookError.notFound.localizedDescription
     }
@@ -453,6 +678,11 @@ import MeetingBookCore
 }
 
 enum EditorOperationError: LocalizedError {
-    case inProgress
-    var errorDescription: String? { String(localized:"Saving") }
+    case inProgress,lostDrawing
+    var errorDescription: String? {
+        switch self {
+        case .inProgress: String(localized:"Saving")
+        case .lostDrawing: String(localized:"The drawing on this page could not be read; its file is damaged. Merging a backup that contains it brings it back.")
+        }
+    }
 }

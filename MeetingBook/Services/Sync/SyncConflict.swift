@@ -196,7 +196,7 @@ extension NotebookStore {
             let superseded=Set(operations.flatMap(\.bases)),tips=operations.filter{!superseded.contains($0.id)}
             guard var tip=tips.sorted(by:{$0.id.uuidString<$1.id.uuidString}).first else {throw NotebookError.invalidModel}
             if Set(tips.map(\.valueHash)).count>1 {
-                if entity=="bookmarkOrder" || entity=="preference/textDefaults" || entity.hasSuffix("/bookmark") {tip=tips.max{$0.createdAt==$1.createdAt ? $0.id.uuidString<$1.id.uuidString : $0.createdAt<$1.createdAt}!}
+                if entity=="bookmarkOrder" || entity=="preference/textDefaults" || entity.hasSuffix("/bookmark") || (entity.hasPrefix("note/") && entity.hasSuffix("/order")) {tip=tips.max{$0.createdAt==$1.createdAt ? $0.id.uuidString<$1.id.uuidString : $0.createdAt<$1.createdAt}!}
                 else if entity.hasPrefix("note/"),entity.hasSuffix("/pages"),let merged=try RevisionConflictResolver.concurrentAppends(tips,operations:selected) {result[entity]=try encoder.encode(merged);continue}
                 else if !(entity.hasPrefix("page/") && entity.hasSuffix("/head")) {throw SyncActivationError.concurrent}
             }

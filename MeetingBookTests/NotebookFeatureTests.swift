@@ -5,10 +5,23 @@ import PencilKit
 import CryptoKit
 import Darwin
 import ZIPFoundation
+import UniformTypeIdentifiers
 import MeetingBookCore
 @testable import MeetingBook
 
 @MainActor final class NotebookFeatureTests: XCTestCase {
+    // A dragged index row or overview page travels in a type of the app's own. If that type were not declared, or could not be read back, a drop would do nothing and the row would fly home.
+    func testADraggedEntryCarriesItsIdentifierInATypeOfTheApp() async throws {
+        let id=UUID(),provider=NSItemProvider()
+        provider.register(DraggedID(id:id))
+        XCTAssertTrue(DraggedID.contentType.conforms(to:.data),"Info.plist declares the type")
+        XCTAssertTrue(provider.registeredContentTypes.contains(DraggedID.contentType))
+        XCTAssertFalse(provider.hasItemConformingToTypeIdentifier(UTType.text.identifier),"A text field takes no part of it")
+        let carried=try await withCheckedThrowingContinuation {(continuation:CheckedContinuation<DraggedID,Error>) in
+            _=provider.loadTransferable(type:DraggedID.self) {continuation.resume(with:$0)}
+        }
+        XCTAssertEqual(carried.id,id)
+    }
     func testSearchToleratesAccentsAndFindsLateSnippetWithoutChangingScalars() {
         let body=String(repeating:"prefix ",count:100)+"Cafe\u{301} ÄÖÜ";let bytes=Array(body.utf8)
         XCTAssertTrue(NotebookSearch.snippet(title:"",body:body,query:"CAFE")?.contains("Cafe\u{301}") == true)
@@ -108,8 +121,8 @@ extension NotebookFeatureTests {
         let cut=BookPresentation.Exclusion(frame:CGRect(x:450,y:0,width:30,height:800),division:true)
         let book=BookPresentation(size:size,regular:true,accessibility:false,regions:[cut])
         XCTAssertTrue(book.spread)
-        XCTAssertEqual(book.pages.map(\.width),[450,720])
-        XCTAssertEqual(book.gutter,cut.frame)
+        XCTAssertEqual(book.pages.map(\.width),[465,465],"Two leaves of one width meet in the middle of the fold")
+        XCTAssertEqual(book.gutter,CGRect(x:465,y:0,width:1,height:800))
         XCTAssertEqual(book.binding(offset:.zero,enlarged:false).height,800,accuracy:0.5)
         var inactive=cut;inactive.active=false
         XCTAssertNotEqual(book,BookPresentation(size:size,regular:true,accessibility:false,regions:[inactive]))
@@ -341,6 +354,8 @@ extension NotebookFeatureTests {
         host.view.layoutIfNeeded();try await Task.sleep(for:.milliseconds(150))
         let text=try XCTUnwrap(host.view.findFirstResponder() as? TextBlockView)
         let controller=try XCTUnwrap(text.delegate as? PageCanvasController)
+        // The command bar comes with the keyboard and shortens the viewport; measure once it stands.
+        await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in !controller.commandBar.isHidden && controller.commandBar.bounds.height>=44},object:nil)],timeout:5)
         text.selectedRange=NSRange(location:3,length:2)
         let selection=text.selectedRange,bytes=Array(text.text.utf8),draft=session.activeContent,viewport=controller.scroll.bounds.size
         session.retainsTypingFocusDuringTurn=true;session.navigationLocked=true
@@ -406,11 +421,76 @@ extension NotebookFeatureTests {
         XCTAssertEqual(next.versions,[version]);XCTAssertEqual(next.glyphAssetHashes.count,3)
         do { try await store.saveFontProject(original);XCTFail("whole stale project replaced") } catch { }
     }
+    func testGlyphLoadFailureKeepsEditorOnTheCharacterItSaves() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let project=FontProject(name:"Unreadable B");try await store.saveFontProject(project)
+        let a=try await store.assets.finalize(try await store.assets.stage(data:glyphStroke(200).dataRepresentation()))
+        let b=try await store.assets.finalize(try await store.assets.stage(data:Data("not a drawing".utf8)))
+        _=try await store.saveFontGlyph(projectID:project.id,codePoint:65,expectedHash:nil,expectedMetrics:nil,hash:a,metrics:glyphMetrics)
+        _=try await store.saveFontGlyph(projectID:project.id,codePoint:66,expectedHash:nil,expectedMetrics:nil,hash:b,metrics:glyphMetrics)
+        let editor=try await hostGlyphEditor(NavigationStack{FontProjectEditor(store:store,initial:project)});defer {editor.close()}
+        var unreadable="";do { _=try PKDrawing(data:Data("not a drawing".utf8)) } catch { unreadable=error.localizedDescription }
+        XCTAssertTrue(editor.press("B"));try await Task.sleep(for:.milliseconds(500))
+        XCTAssertTrue(editor.shows(unreadable))
+        XCTAssertTrue(editor.shows(String(localized:"Draw \("A")")),"the heading names a character other than the one on the board");XCTAssertFalse(editor.shows(String(localized:"Draw \("B")")))
+        editor.draw(glyphStroke(120));try await Task.sleep(for:.milliseconds(200))
+        XCTAssertTrue(editor.press(String(localized:"Save character")));try await Task.sleep(for:.milliseconds(500))
+        let projects=await store.fontProjects(),saved=try XCTUnwrap(projects.first)
+        XCTAssertEqual(saved.glyphAssetHashes[66],b);XCTAssertNotEqual(saved.glyphAssetHashes[65],a)
+        XCTAssertTrue(editor.shows(String(localized:"Draw \("A")")));XCTAssertFalse(editor.shows(unreadable),"stale error stays after a successful save")
+    }
+    func testGlyphWidthFollowsInkOnlyForNewGlyphs() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let project=FontProject(name:"Widths");try await store.saveFontProject(project)
+        var legacy=glyphMetrics;legacy.advanceWidth=600
+        let a=try await store.assets.finalize(try await store.assets.stage(data:glyphStroke(200).dataRepresentation()))
+        _=try await store.saveFontGlyph(projectID:project.id,codePoint:65,expectedHash:nil,expectedMetrics:nil,hash:a,metrics:legacy)
+        let editor=try await hostGlyphEditor(NavigationStack{FontProjectEditor(store:store,initial:project)});defer {editor.close()}
+        editor.draw(PKDrawing(strokes:glyphStroke(120).strokes+glyphStroke(300).strokes));try await Task.sleep(for:.milliseconds(200))
+        XCTAssertTrue(editor.press(String(localized:"Save character")));try await Task.sleep(for:.milliseconds(500))
+        var projects=await store.fontProjects();XCTAssertEqual(projects.first?.glyphMetrics[65]?.advanceWidth,600,"stored width of an existing glyph changed")
+        XCTAssertTrue(editor.press("B"));try await Task.sleep(for:.milliseconds(500))
+        let drawn=PKDrawing(strokes:glyphStroke(150).strokes+glyphStroke(250).strokes);editor.draw(drawn);try await Task.sleep(for:.milliseconds(200))
+        XCTAssertTrue(editor.press(String(localized:"Save character")));try await Task.sleep(for:.milliseconds(500))
+        projects=await store.fontProjects();XCTAssertEqual(projects.first?.glyphMetrics[66]?.advanceWidth,FontProjectEditor.fittedAdvance(drawn,bearing:40))
+        XCTAssertGreaterThan(FontProjectEditor.fittedAdvance(drawn,bearing:40),180)
+    }
+    func testDrawnGlyphIsSavedWhenTheSceneLeavesTheForeground() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let project=FontProject(name:"Background");try await store.saveFontProject(project)
+        let editor=try await hostGlyphEditor(NavigationStack{FontProjectEditor(store:store,initial:project)});defer {editor.close()}
+        editor.draw(glyphStroke(200));try await Task.sleep(for:.milliseconds(200))
+        var saved=await store.fontProjects().first;XCTAssertNil(saved?.glyphAssetHashes[65])
+        NotificationCenter.default.post(name:UIScene.willDeactivateNotification,object:editor.window.windowScene);try await Task.sleep(for:.milliseconds(600))
+        saved=await store.fontProjects().first
+        let hash=try XCTUnwrap(saved?.glyphAssetHashes[65],"unsaved character lost when the app is suspended")
+        let bytes=try await store.assets.read(hash:hash);XCTAssertEqual(try PKDrawing(data:bytes).strokes.count,1);XCTAssertNotNil(saved?.glyphMetrics[65])
+    }
+    func testFontVersionReadFailureLeavesEditorClosable() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let project=FontProject(name:"Broken retained version");try await store.saveFontProject(project)
+        try await store.insertUncheckedRecord(Data("{}".utf8),key:"retained-font-broken",kind:"retainedFontVersion")
+        do { _=try await store.fontVersions();XCTFail("fixture did not break fontVersions") } catch {}
+        let editor=try await hostGlyphEditor(NavigationStack{FontProjectEditor(store:store,initial:project)});defer {editor.close()}
+        XCTAssertEqual(editor.enabled(String(localized:"Close project")),true,"editor stays locked without a way out")
+        XCTAssertEqual(editor.enabled("B"),true)
+    }
     func testDelayedGlyphSaveKeepsNewerSpacingDirty() async {
         var edits=GlyphEditState();edits.changed();let savedGeneration=edits.generation
         await Task.yield();edits.changed();edits.saved(generation:savedGeneration)
         XCTAssertTrue(edits.dirty)
         edits.saved(generation:edits.generation);XCTAssertFalse(edits.dirty)
+    }
+    // "Latest bookmark" as a start setting opens the page marked last, wherever it stands in the book. Until Build 35 only a widget test held that.
+    func testLatestBookmarkIsThePageMarkedLastAndNeverOneInTheTrash() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Order",contents:[PageContent(),PageContent(),PageContent()]),pages=note.pages.map(\.id)
+        let trashed=try await store.createNote(title:"Trashed",contents:[PageContent()])
+        for id in [pages[2],pages[0],trashed.pages[0].id] {try await store.setBookmark(pageID:id,value:true)}
+        try await store.trash(noteID:trashed.note.id)
+        var latest=try await store.latestBookmarkedPageID();XCTAssertEqual(latest,pages[0],"Marked last, though it stands first in the book")
+        try await store.setBookmark(pageID:pages[0],value:false)
+        latest=try await store.latestBookmarkedPageID();XCTAssertEqual(latest,pages[2])
     }
     func testRemovedLatestBookmarkResolvesPreviousAfterReopen() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -425,6 +505,52 @@ extension NotebookFeatureTests {
     }
 }
 
+
+private let glyphMetrics=GlyphCaptureMetrics(baselineY:300,emSize:300,xHeight:150,capHeight:210,advanceWidth:180,leftBearing:40)
+private func glyphStroke(_ x: CGFloat) -> PKDrawing {
+    PKDrawing(strokes:[PKStroke(ink:PKInk(.pen,color:.black),path:PKStrokePath(controlPoints:[CGPoint(x:x,y:120),CGPoint(x:x,y:300)].enumerated().map { i,p in PKStrokePoint(location:p,timeOffset:Double(i)*0.1,size:CGSize(width:6,height:6),opacity:1,force:1,azimuth:0,altitude:.pi/2) },creationDate:Date(timeIntervalSince1970:0)))])
+}
+private extension NotebookStore {
+    // Simulates a record damaged after open; transactions would reject it.
+    func insertUncheckedRecord(_ payload: Data,key: String,kind: String) throws { let context=self.context;try context.performAndWait { try Self.setRecord(payload,key:key,kind:kind,context:context);try context.save() } }
+}
+/// Hosts the glyph editor with automation accessibility on, so SwiftUI buttons can be read and activated.
+@MainActor private struct HostedGlyphEditor {
+    let window: UIWindow;let host: UIViewController
+    // Test-only switch that makes SwiftUI build its accessibility tree, as UI testing does. Without it these tests skip.
+    @discardableResult private static func automation(_ on: Bool) -> Bool {
+        guard let library=dlopen("/usr/lib/libAccessibility.dylib",RTLD_NOW),let symbol=dlsym(library,"_AXSSetAutomationEnabled") else { return false }
+        typealias Setter = @convention(c) (Int32) -> Void;unsafeBitCast(symbol,to:Setter.self)(on ? 1 : 0);return true
+    }
+    static func open(_ view: some View) throws -> HostedGlyphEditor {
+        guard automation(true) else { throw XCTSkip("Accessibility automation is not available in this runtime") }
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let window=UIWindow(windowScene:scene),host=UIHostingController(rootView:view)
+        window.rootViewController=host;window.makeKeyAndVisible();host.view.layoutIfNeeded()
+        return HostedGlyphEditor(window:window,host:host)
+    }
+    func close() { window.isHidden=true;Self.automation(false) }
+    private func elements(_ object: NSObject) -> [NSObject] {
+        var found=[NSObject]();let count=object.accessibilityElementCount()
+        if count != NSNotFound { for i in 0..<count { if let e=object.accessibilityElement(at:i) as? NSObject { found += [e]+elements(e) } } }
+        if let view=object as? UIView { for sub in view.subviews { found += elements(sub) } }
+        return found
+    }
+    private func button(_ label: String) -> NSObject? { elements(host.view).first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) } }
+    func press(_ label: String) -> Bool { button(label)?.accessibilityActivate() ?? false }
+    func enabled(_ label: String) -> Bool? { button(label).map { !$0.accessibilityTraits.contains(.notEnabled) } }
+    func shows(_ label: String) -> Bool { elements(host.view).contains { $0.accessibilityLabel == label } }
+    func draw(_ drawing: PKDrawing) {
+        func all(_ v: UIView) -> [UIView] { [v]+v.subviews.flatMap(all) }
+        guard let canvas=all(window).compactMap({ $0 as? PKCanvasView }).first else { return XCTFail("no glyph canvas") }
+        canvas.delegate?.canvasViewDidBeginUsingTool?(canvas);canvas.drawing=drawing;canvas.delegate?.canvasViewDrawingDidChange?(canvas);canvas.delegate?.canvasViewDidEndUsingTool?(canvas)
+    }
+}
+@MainActor private func hostGlyphEditor(_ view: some View) async throws -> HostedGlyphEditor {
+    let editor=try HostedGlyphEditor.open(view)
+    for _ in 0..<40 where editor.enabled("B") != true { try await Task.sleep(for:.milliseconds(50)) }
+    try await Task.sleep(for:.milliseconds(100));return editor
+}
 
 @MainActor final class AcceptancePerformanceTests:XCTestCase {
     func testRetainedCorpusBackupRecoveryAndProducerMeasurements() async throws {
@@ -922,6 +1048,8 @@ extension NotebookFeatureTests {
         for paper in ["classic","cream","rose","ivory","unknown"] {
             XCTAssertEqual(PaperAppearance(defaultPaper:paper).uiColor,PageRenderer.paperColor(paper))
         }
+        // Words are selected while typing only; outside it a refresh clears what was left selected.
+        try await second.setMode(.typing)
         let controller=PageCanvasController(session:second);controller.loadViewIfNeeded()
         let text=try XCTUnwrap(controller.page.subviews.compactMap{$0 as? UITextView}.first)
         text.selectedRange=NSRange(location:2,length:3)
@@ -1017,6 +1145,18 @@ extension NotebookFeatureTests {
         XCTAssertNil(turn.finish(token:token,completed:false))
         XCTAssertNil(turn.finish(token:token,completed:true),"Cancelled turns cannot later commit")
     }
+    // Feedback on Build 28: a turned leaf is heard. A turn let go halfway is not, and with the setting off no turn is.
+    func testOnlyACompletedTurnIsHeardWhileTheSettingIsOn() throws {
+        let player=PageTurnSound.play;defer {PageTurnSound.play=player}
+        var plays=0;PageTurnSound.play={plays+=1}
+        let suite="PageTurnSoundTests.\(UUID().uuidString)",defaults=try XCTUnwrap(UserDefaults(suiteName:suite));defer {defaults.removePersistentDomain(forName:suite)}
+        PageTurnSound.turnEnded(completed:true,defaults:defaults);XCTAssertEqual(plays,1,"A completed turn is heard, the setting on by default")
+        PageTurnSound.turnEnded(completed:false,defaults:defaults);XCTAssertEqual(plays,1,"A cancelled turn is not")
+        defaults.set(false,forKey:"pageTurnSound")
+        PageTurnSound.turnEnded(completed:true,defaults:defaults);XCTAssertEqual(plays,1,"With the setting off a completed turn is not heard either")
+        defaults.set(true,forKey:"pageTurnSound")
+        PageTurnSound.turnEnded(completed:true,defaults:defaults);XCTAssertEqual(plays,2)
+    }
     func testLeafPlanUsesPhysicalSpreadsAndFallbackGeometry() {
         let ids=(0..<7).map{_ in UUID()},notes=[Note(title:"Leaves",orderKey:0,pageIDs:ids)]
         let spread=BookPresentation(size:CGSize(width:1200,height:800),regular:true,accessibility:false)
@@ -1027,8 +1167,8 @@ extension NotebookFeatureTests {
         XCTAssertNil(plan.direction(to:ids[6]),"An index jump is not a physical turn")
         XCTAssertEqual(plan.direction(to:ids[3]),.forward)
         XCTAssertEqual(plan.direction(to:ids[0]),.reverse)
-        let unequal=BookPresentation(size:CGSize(width:1400,height:900),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:450,y:0,width:60,height:900),division:true)])
-        XCTAssertFalse(LeafTurnPlan(active:ids[2],notes:notes,presentation:unequal).centerSpine)
+        let bent=BookPresentation(size:CGSize(width:1400,height:900),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:450,y:0,width:60,height:900),division:true)])
+        XCTAssertTrue(LeafTurnPlan(active:ids[2],notes:notes,presentation:bent).centerSpine,"A device bent along its fold keeps two equal leaves and the curl around the middle")
         let stacked=BookPresentation(size:CGSize(width:900,height:1000),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:0,y:450,width:900,height:60),division:true)])
         XCTAssertFalse(LeafTurnPlan(active:ids[2],notes:notes,presentation:stacked).centerSpine)
     }
@@ -1133,7 +1273,8 @@ extension NotebookFeatureTests {
         let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         var contents=Array(repeating:PageContent(),count:5);contents[3].style.paper="rose";contents[4].style.paper="cream"
         let note=try await store.createNote(title:"Reserved panes",contents:contents),editor=EditorSession(store:store,snapshot:note)
-        let layouts=[BookPresentation(size:CGSize(width:1400,height:900),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:450,y:0,width:60,height:900),division:true)]),BookPresentation(size:CGSize(width:900,height:1400),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:0,y:650,width:900,height:60),division:true)])]
+        // Two panes one above the other, as on a device standing folded: there is no spine to curl around.
+        let layouts=[BookPresentation(size:CGSize(width:900,height:1400),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:0,y:650,width:900,height:60),division:true)])]
         for layout in layouts {
             let plan=LeafTurnPlan(active:note.pages[2].id,notes:[note.note],presentation:layout)
             XCTAssertTrue(layout.spread);XCTAssertFalse(plan.supportsCurl)
@@ -1157,6 +1298,12 @@ extension NotebookFeatureTests {
             }
         }
     }
+    func testATypedPageNumberNamesAPageOfTheBook() {
+        let ids=(0..<12).map {_ in UUID()}
+        XCTAssertEqual(PageOverview.page("1",in:ids),ids[0]);XCTAssertEqual(PageOverview.page(" 12 ",in:ids),ids[11]);XCTAssertEqual(PageOverview.page("007",in:ids),ids[6])
+        XCTAssertEqual(PageOverview.page("١٢",in:ids),ids[11]);XCTAssertEqual(PageOverview.page("０７",in:ids),ids[6])
+        for refused in ["","0","13","-1","x","1a","99999999999999999999999","-9223372036854775808"] {XCTAssertNil(PageOverview.page(refused,in:ids),refused)}
+    }
     func testNativeLargeFolioMatchesFrozenFolio() async throws {
         let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let note=try await store.createNote(title:"Folio",contents:[PageContent()]),editor=EditorSession(store:store,snapshot:note)
@@ -1170,21 +1317,29 @@ extension NotebookFeatureTests {
             return (rows.first ?? 0,(rows.last ?? 0)-(rows.first ?? 0)+1)
         }
         var heights:[Int]=[]
-        for size in [DynamicTypeSize.large,.accessibility3] {
-            let host=UIHostingController(rootView:BookPageNumber(number:1).frame(width:440,height:90).background(.white).environment(\.dynamicTypeSize,size).ignoresSafeArea())
+        func live(_ folio: some View,size: DynamicTypeSize) async throws -> UIImage {
+            let host=UIHostingController(rootView:folio.frame(width:440,height:90).background(.white).environment(\.dynamicTypeSize,size).ignoresSafeArea())
             host.overrideUserInterfaceStyle = .light;root.addChild(host);root.view.addSubview(host.view);host.didMove(toParent:root);host.view.frame=CGRect(x:0,y:0,width:440,height:90)
+            defer {host.willMove(toParent:nil);host.view.removeFromSuperview();host.removeFromParent()}
             try await Task.sleep(for:.milliseconds(100));host.view.layoutIfNeeded()
             let format=UIGraphicsImageRendererFormat();format.scale=1
-            let live=UIGraphicsImageRenderer(size:host.view.bounds.size,format:format).image {_ in host.view.drawHierarchy(in:host.view.bounds,afterScreenUpdates:true)}
+            return UIGraphicsImageRenderer(size:host.view.bounds.size,format:format).image {_ in host.view.drawHierarchy(in:host.view.bounds,afterScreenUpdates:true)}
+        }
+        for size in [DynamicTypeSize.large,.accessibility3] {
             let layout=BookPresentation(size:CGSize(width:440,height:900),regular:false,accessibility:size.isAccessibilitySize,footerHeight:90)
             let snapshot=try await NotebookFrozenRenderer.image(activeID:note.pages[0].id,notes:[note.note],sessions:[note.note.id:editor],store:store,presentation:layout,dynamicType:size)
             let frozen=UIImage(cgImage:try XCTUnwrap(snapshot.cgImage?.cropping(to:CGRect(x:0,y:810,width:440,height:90))))
-            let liveInk=try inkBounds(live),frozenInk=try inkBounds(frozen)
-            XCTAssertEqual(Double(liveInk.height),Double(frozenInk.height),accuracy:2)
-            XCTAssertEqual(Double(liveInk.top),Double(frozenInk.top),accuracy:2,"Live and frozen folios keep the same vertical placement")
+            let frozenInk=try inkBounds(frozen)
+            // The number a tap opens the overview from, also while the editor is disabled during a turn, looks as the turn picture draws it.
+            for (label,image) in [("Live native folio",try await live(BookPageNumber(number:1),size:size)),("Tappable folio",try await live(BookPageNumber(number:1,onTap:{}),size:size)),
+                                  ("Disabled tappable folio",try await live(BookPageNumber(number:1,onTap:{}).disabled(true),size:size))] {
+                let liveInk=try inkBounds(image)
+                XCTAssertEqual(Double(liveInk.height),Double(frozenInk.height),accuracy:2,label)
+                XCTAssertEqual(Double(liveInk.top),Double(frozenInk.top),accuracy:2,"\(label): live and frozen folios keep the same vertical placement")
+                let attachment=XCTAttachment(image:image);attachment.name="\(label) \(size)";attachment.lifetime = .keepAlways;add(attachment)
+            }
             heights.append(frozenInk.height)
-            for (label,image) in [("Live native folio",live),("Frozen folio",frozen)] {let attachment=XCTAttachment(image:image);attachment.name="\(label) \(size)";attachment.lifetime = .keepAlways;add(attachment)}
-            host.willMove(toParent:nil);host.view.removeFromSuperview();host.removeFromParent()
+            let attachment=XCTAttachment(image:frozen);attachment.name="Frozen folio \(size)";attachment.lifetime = .keepAlways;add(attachment)
         }
         XCTAssertGreaterThan(heights[1],heights[0]*3/2)
     }
@@ -1221,6 +1376,105 @@ extension NotebookFeatureTests {
         }
         hit.turning=true
         XCTAssertTrue(hit.point(inside:CGPoint(x:600,y:400),with:nil),"An active turn follows the finger across the sheet")
+    }
+    // Feedback from the iPhone Duo: in drawing mode a finger that draws takes the leaf only in the empty margin at the edge of the page.
+    func testADrawingFingerTakesTheLeafInTheEmptyMarginOnly() {
+        // The right page of the inner Duo display: 413 x 602 points at a scale of 0.602; the page overhangs its leaf by 10 points on each side.
+        let margin=BookPresentation.visibleMargin(CGSize(width:413,height:602))
+        XCTAssertEqual(margin,23.5,accuracy:0.5);XCTAssertEqual(BookPresentation.visibleMargin(CGSize(width:1000,height:1000)),44,"At most a finger wide")
+        let hit=LeafHitView(frame:CGRect(x:0,y:0,width:826,height:602));hit.broadEdges=false;hit.drawingEdge=margin;hit.outerEdges=(true,true)
+        for x in [1,margin-1,826-margin+1,825] {XCTAssertTrue(hit.point(inside:CGPoint(x:x,y:300),with:nil))}
+        for x in [margin+1,413,826-margin-1] {XCTAssertFalse(hit.point(inside:CGPoint(x:x,y:300),with:nil),"The page beyond its margin keeps the ink")}
+    }
+    // On iPhone Duo the rail stands in the system column and the leaf has no rail margin. Its outer corners must not shrink to 44 pt for that.
+    // Wish from the device: the binding of the open book lies where the device folds.
+    // iPhone Duo, inner display lying flat: 951 points wide, the system keeps 84 on the right, the fold lies in the middle of the glass and is reported as inactive.
+    func testTheBindingLiesOnTheFoldOfAFlatDevice() {
+        let paper=CGSize(width:867,height:669)
+        func fold(at x: CGFloat,active: Bool=false) -> BookPresentation.Exclusion {.init(frame:CGRect(x:x,y:0,width:0,height:669),division:true,active:active)}
+        let flat=BookPresentation(size:paper,regular:true,accessibility:false,regions:[fold(at:475.5)],rail:0)
+        XCTAssertTrue(flat.spread)
+        XCTAssertEqual(flat.pages[0].maxX,476);XCTAssertEqual(flat.pages[1].minX,476,"Both leaves meet on the fold")
+        XCTAssertEqual(flat.pages[0].width,flat.pages[1].width,"and are of one width, so the page still curls around the middle")
+        XCTAssertEqual(flat.pages[1].maxX,867);XCTAssertEqual(flat.pages[0].minX,85,"The left side keeps a bare strip as wide as the system column on the right")
+        XCTAssertTrue(BookPresentation.restsCentred(scale:BookPresentation.pageScale(flat.contentFrames[0].size),viewport:flat.contentFrames[0].size),"Only empty margin of the page hangs over the narrower leaf")
+        // From the device: bent a little, the book showed one page on the left and nothing on the right. The fold is then reported as active and with a width.
+        let bent=BookPresentation(size:paper,regular:true,accessibility:false,regions:[.init(frame:CGRect(x:445,y:0,width:61,height:669),division:true,active:true)],rail:0)
+        XCTAssertEqual(bent.pages,flat.pages,"Bending the device moves nothing")
+        // Folded the other way, as a stand, the two halves are still two panes.
+        let stand=BookPresentation(size:CGSize(width:669,height:951),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:0,y:465,width:669,height:20),division:true,active:true)],rail:0)
+        XCTAssertEqual(stand.pages.count,2);XCTAssertEqual(stand.pages[0].maxY,465);XCTAssertEqual(stand.pages[1].minY,485)
+        let plain=BookPresentation(size:paper,regular:true,accessibility:false,rail:0)
+        XCTAssertEqual(plain.pages[0].minX,0);XCTAssertEqual(plain.pages[0].maxX,433,"Without a fold the paper is halved as before")
+        XCTAssertEqual(BookPresentation(size:paper,regular:true,accessibility:false,regions:[fold(at:0)],rail:0).pages,plain.pages,"A fold reported at the edge is not one")
+        XCTAssertEqual(BookPresentation(size:CGSize(width:1194,height:834),regular:true,accessibility:false).pages[0].width,597)
+    }
+    func testTheBookFillsTheDisplayAndWhatIsWrittenKeepsItsPlace() {
+        // Feedback from the iPhone Duo: the pages should have no margin around them. Inner display, 951 x 669 with a column of 84 at the right and a strip of 33 at the lower edge.
+        let fold=BookPresentation.Exclusion(frame:CGRect(x:475.5,y:0,width:0,height:669),division:true,active:false)
+        let before=BookPresentation(size:CGSize(width:867,height:636),regular:true,accessibility:false,regions:[fold],rail:0)
+        let inner=BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[fold],rail:0,column:84,bottom:33)
+        XCTAssertEqual(inner.written,before.pages);XCTAssertEqual(inner.contentFrames,before.contentFrames,"What is written stays where it was")
+        XCTAssertEqual(inner.pages,[CGRect(x:1,y:0,width:475,height:669),CGRect(x:476,y:0,width:475,height:669)],"The leaves reach the edges of the display and still meet on the fold")
+        XCTAssertEqual(inner.gutter.height,669,"The binding runs down to the edge")
+        XCTAssertTrue(LeafTurnPlan(active:UUID(),notes:[],presentation:inner).centerSpine,"Two leaves of one width still curl around the middle")
+        let bent=BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:445,y:0,width:61,height:669),division:true,active:true)],rail:0,column:84,bottom:33)
+        XCTAssertEqual(bent.pages,inner.pages,"Bending the device moves nothing")
+        // Outer display, 466 x 678: one leaf. The camera in the column must not cut the page.
+        let camera=BookPresentation.Exclusion(frame:CGRect(x:400,y:0,width:66,height:60),division:false,active:true)
+        let outer=BookPresentation(size:CGSize(width:466,height:678),regular:false,accessibility:false,regions:[camera],rail:0,column:84,bottom:21)
+        XCTAssertEqual(outer.written,[CGRect(x:0,y:0,width:382,height:657)]);XCTAssertEqual(outer.pages,[CGRect(x:0,y:0,width:466,height:678)])
+        XCTAssertEqual(outer.contentFrames,BookPresentation(size:CGSize(width:382,height:657),regular:false,accessibility:false,rail:0).contentFrames)
+        // Standing with the fold across: only the lower leaf reaches the lower edge.
+        let stand=BookPresentation(size:CGSize(width:669,height:951),regular:true,accessibility:false,regions:[.init(frame:CGRect(x:0,y:465,width:669,height:20),division:true,active:true)],rail:0,column:0,bottom:33)
+        XCTAssertEqual(stand.pages[0],stand.written[0]);XCTAssertEqual(stand.pages[1].maxY,951);XCTAssertEqual(stand.written[1].maxY,918)
+        // Without a column nothing changes.
+        let pad=BookPresentation(size:CGSize(width:1194,height:834),regular:true,accessibility:false)
+        XCTAssertEqual(pad.pages,pad.written)
+        // The corners and edges that take hold of a leaf are measured from the written page, not from under the rail.
+        let hit=LeafHitView(frame:CGRect(x:0,y:0,width:950,height:669));hit.outerEdges=(true,true);hit.reach=UIEdgeInsets(top:0,left:84,bottom:33,right:84)
+        XCTAssertFalse(hit.point(inside:CGPoint(x:930,y:650),with:nil),"The lower corner under the column belongs to the rail")
+        XCTAssertFalse(hit.point(inside:CGPoint(x:40,y:300),with:nil));XCTAssertTrue(hit.point(inside:CGPoint(x:850,y:650),with:nil));XCTAssertTrue(hit.point(inside:CGPoint(x:100,y:300),with:nil))
+        XCTAssertTrue(hit.point(inside:CGPoint(x:850,y:570),with:nil),"The lower corner begins above the strip the system keeps")
+        XCTAssertFalse(hit.point(inside:CGPoint(x:475,y:300),with:nil),"The middle of the page is left to the editor")
+    }
+    // A drag on the page beside that the system cancelled leaves its last translation behind. The next drag begins elsewhere and must start from zero, not jump by what was left.
+    func testANewDragBesideThePageStartsFromZero() {
+        let start=CGPoint(x:300,y:500),left=(start:start,moved:CGSize(width:0,height:-200))
+        XCTAssertEqual(PageCanvasController.scrollStep(start:start,moved:CGSize(width:0,height:-230),after:left),CGSize(width:0,height:-30),"The same drag goes on from where it was")
+        XCTAssertEqual(PageCanvasController.scrollStep(start:CGPoint(x:310,y:520),moved:CGSize(width:0,height:-24),after:left),CGSize(width:0,height:-24),"A new drag moves by its own way only")
+    }
+    func testASidewaysDragAsksForTheNextSheet() {
+        XCTAssertEqual(PageCanvasController.turnStep(for:CGPoint(x:-60,y:10)),1);XCTAssertEqual(PageCanvasController.turnStep(for:CGPoint(x:60,y:-10)),-1)
+        for drag in [CGPoint(x:-40,y:0),CGPoint(x:-60,y:50),CGPoint(x:0,y:-200),CGPoint.zero] {
+            XCTAssertNil(PageCanvasController.turnStep(for:drag),"A short drag and a drag along the page do not turn it")
+        }
+        // The finger turns the page exactly where it draws nothing: in Draw only where the system is set to draw with the Pencil only. There is no switch of the app's own (Build 32).
+        XCTAssertTrue(PageCanvasController.fingerMayTurn(mode:.drawing,strokeActive:false,pencilOnly:true))
+        XCTAssertFalse(PageCanvasController.fingerMayTurn(mode:.drawing,strokeActive:false,pencilOnly:false),"Where no Pencil is paired, as on the Duo, the finger draws")
+        XCTAssertFalse(PageCanvasController.fingerMayTurn(mode:.drawing,strokeActive:true,pencilOnly:true),"A running stroke keeps the page")
+        for pencilOnly in [false,true] {
+            XCTAssertTrue(PageCanvasController.fingerMayTurn(mode:.reading,strokeActive:false,pencilOnly:pencilOnly));XCTAssertTrue(PageCanvasController.fingerMayTurn(mode:.typing,strokeActive:false,pencilOnly:pencilOnly))
+            XCTAssertFalse(PageCanvasController.fingerMayTurn(mode:.selecting,strokeActive:false,pencilOnly:pencilOnly),"In selection mode a drag moves a picture")
+            for mode in EditorSession.Mode.allCases {XCTAssertEqual(PageCanvasController.fingerDraws(mode:mode,pencilOnly:pencilOnly),mode == .drawing && !pencilOnly)}
+        }
+        // One page in view: the neighbour. A spread shows the pages 1|2, 3|4 of the book at the places 1|2, 3|4, with place 0 alone on the right.
+        for index in 0...5 {XCTAssertEqual(PageEditor.turnOffset(1,index:index,spread:false),1);XCTAssertEqual(PageEditor.turnOffset(-1,index:index,spread:false),-1)}
+        XCTAssertEqual(PageEditor.turnOffset(1,index:0,spread:true),1);XCTAssertEqual(PageEditor.turnOffset(1,index:1,spread:true),2,"From the left page a drag passes the right one")
+        XCTAssertEqual(PageEditor.turnOffset(1,index:2,spread:true),1)
+        XCTAssertEqual(PageEditor.turnOffset(-1,index:1,spread:true),-1);XCTAssertEqual(PageEditor.turnOffset(-1,index:2,spread:true),-2,"From the right page a drag back passes the left one")
+        XCTAssertEqual(PageEditor.turnOffset(-1,index:3,spread:true),-1)
+    }
+    func testOuterCornersStayFingerSizedOnALeafWithoutRailMargin() {
+        let hit=LeafHitView(frame:CGRect(x:0,y:0,width:433,height:635))
+        hit.broadEdges=false;hit.outerEdges=(left:false,right:true)
+        for point in [CGPoint(x:433-30,y:60),CGPoint(x:433-51,y:79),CGPoint(x:433-30,y:635-60),CGPoint(x:433-6,y:6)] {
+            XCTAssertTrue(hit.point(inside:point,with:nil),"A finger at the outer corner starts the turn")
+        }
+        for point in [CGPoint(x:433-53,y:60),CGPoint(x:433-30,y:81),CGPoint(x:433-30,y:317),CGPoint(x:216,y:317)] {
+            XCTAssertFalse(hit.point(inside:point,with:nil),"Beside and below the corner the page takes the touch")
+        }
+        XCTAssertTrue(hit.point(inside:CGPoint(x:43,y:43),with:nil));XCTAssertFalse(hit.point(inside:CGPoint(x:48,y:60),with:nil),"The corner at the binding keeps its size")
     }
     func testCornerContactProbeFootprintKeepsWritingOutsideMargin() {
         let hit=LeafHitView(frame:CGRect(x:0,y:0,width:1344,height:980))
@@ -1264,5 +1518,508 @@ extension NotebookFeatureTests {
         try await editor.flush()
         XCTAssertTrue(NotebookView.canPrepareLeafTurn(editor))
         XCTAssertEqual(editor.drafts[note.pages[1].id]!.content,content)
+    }
+}
+
+extension NotebookFeatureTests {
+    func testOddPaneSplitsIntoWholePointLeaves() {
+        // The unfolded Duo leaves 867 points beside its status bar; halves of 433.5 cannot land on whole pixels.
+        let book=BookPresentation(size:CGSize(width:867,height:635),regular:true,accessibility:false)
+        XCTAssertTrue(book.spread)
+        XCTAssertEqual(book.pages.map(\.minX),[0,433]);XCTAssertEqual(book.pages.map(\.width),[433,433])
+        XCTAssertEqual(book.contentFrames.map(\.width),[381,381])
+        XCTAssertTrue(LeafTurnPlan(active:UUID(),notes:[],presentation:book).centerSpine)
+    }
+    func testLiveLeavesFillTurnSnapshotFramesDespiteControllerInsets() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Leaf frames",contents:[PageContent(),PageContent(),PageContent()])
+        let session=EditorSession(store:store,snapshot:note);await session.loadFonts()
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        final class Captured: @unchecked Sendable {var book: BookPresentation?}
+        let captured=Captured()
+        let window=UIWindow(windowScene:scene),host=UIHostingController(rootView:SpreadWorkspace(session:session,notes:[note.note],onSelect:{_ in},onAdd:{}).environment(\.horizontalSizeClass,.regular).onPreferenceChange(BookPresentationPreference.self) {captured.book=$0})
+        window.rootViewController=host;window.makeKeyAndVisible();defer {window.isHidden=true}
+        // The unfolded Duo keeps its status bar at the outer edge: 84 points beside the book, 34 below.
+        let bar=UIEdgeInsets(top:0,left:0,bottom:34,right:84)
+        host.additionalSafeAreaInsets.right=max(0,bar.right-window.safeAreaInsets.right)
+        func canvases(_ c:UIViewController) -> [PageCanvasController] { (c as? PageCanvasController).map{[$0]} ?? c.children.flatMap(canvases) }
+        func passives(_ c:UIViewController) -> [FrozenPaperController] { (c as? FrozenPaperController).map{[$0]} ?? c.children.flatMap(passives) }
+        for (active,activeLeaf) in [(1,0),(2,1)] {
+            session.select(pageID:note.pages[active].id)
+            host.view.frame=CGRect(x:0,y:0,width:951,height:669);host.view.setNeedsLayout();host.view.layoutIfNeeded()
+            let rendered=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in passives(host).first?.image.image != nil},object:nil)
+            await fulfillment(of:[rendered],timeout:5)
+            try await Task.sleep(for:.milliseconds(400));host.view.layoutIfNeeded()
+            let canvas=try XCTUnwrap(canvases(host).first),passive=try XCTUnwrap(passives(host).first),book=try XCTUnwrap(captured.book)
+            let safe=host.view.safeAreaInsets
+            XCTAssertTrue(book.spread);XCTAssertGreaterThanOrEqual(safe.right,bar.right)
+            for injected in [UIEdgeInsets.zero,bar] {
+                // However an inset reaches a hosted leaf, the page keeps the frame its turn snapshot is drawn in.
+                canvas.additionalSafeAreaInsets=injected;passive.additionalSafeAreaInsets=injected
+                for controller in [canvas,passive] as [UIViewController] {controller.view.setNeedsLayout();controller.view.layoutIfNeeded()}
+                XCTAssertEqual(canvas.view.safeAreaInsets.right,injected.right,accuracy:0.5);XCTAssertEqual(passive.view.safeAreaInsets.right,injected.right,accuracy:0.5)
+                for (page,scroll,leaf) in [(canvas.page,canvas.scroll,activeLeaf),(passive.image as UIView,passive.scroll,1-activeLeaf)] {
+                    let live=page.convert(page.bounds,to:host.view),frame=book.contentFrames[leaf].offsetBy(dx:safe.left,dy:safe.top)
+                    let context="leaf \(leaf), active page \(active+1), injected \(injected)"
+                    // The page is fitted to the height of its leaf and rests centred in it; its viewport is the leaf.
+                    XCTAssertEqual(live.midX,frame.midX,accuracy:0.5,context);XCTAssertEqual(live.minY,frame.minY,accuracy:0.5,context)
+                    XCTAssertEqual(live.width,720*BookPresentation.pageScale(frame.size),accuracy:0.5,context);XCTAssertEqual(live.height,frame.height,accuracy:0.5,context)
+                    XCTAssertEqual(scroll.frame.width,frame.width,accuracy:0.5,context);XCTAssertEqual(scroll.frame.height,frame.height,accuracy:0.5,context)
+                }
+                // Enlarged, the page scrolls on both axes; an inset must neither extend its scroll range nor move its indicators.
+                session.largerReadingView=true;canvas.view.setNeedsLayout();canvas.view.layoutIfNeeded()
+                XCTAssertGreaterThan(canvas.scroll.contentSize.width,canvas.scroll.bounds.width)
+                XCTAssertEqual(canvas.scroll.adjustedContentInset,.zero);XCTAssertEqual(canvas.scroll.verticalScrollIndicatorInsets,.zero)
+                session.largerReadingView=false;canvas.view.setNeedsLayout();canvas.view.layoutIfNeeded()
+            }
+        }
+    }
+}
+
+extension NotebookFeatureTests {
+    func testTurnSnapshotSurfaceFollowsActivePaperLikeTheRestingBook() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var classic=PageContent();classic.style.paper="classic"
+        var rose=PageContent();rose.style.paper="rose"
+        let note=try await store.createNote(title:"Papers",contents:[classic,classic,rose]),session=EditorSession(store:store,snapshot:note)
+        // Tall enough that a strip of book stays beneath the page even when the page is fitted to its content width.
+        let book=BookPresentation(size:CGSize(width:1200,height:1040),regular:true,accessibility:false)
+        XCTAssertTrue(book.spread)
+        let snapshot=try await NotebookFrozenRenderer.image(activeID:note.pages[1].id,notes:[note.note],sessions:[note.note.id:session],store:store,presentation:book)
+        let image=try XCTUnwrap(snapshot.cgImage)
+        func sample(_ point: CGPoint) -> [Double] {
+            var pixel=[UInt8](repeating:0,count:4)
+            let context=CGContext(data:&pixel,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.draw(image,in:CGRect(x:-point.x,y:-(CGFloat(image.height)-1-point.y),width:CGFloat(image.width),height:CGFloat(image.height)))
+            return pixel.prefix(3).map(Double.init)
+        }
+        func components(_ paper: String) -> [Double] {
+            var r:CGFloat=0,g:CGFloat=0,b:CGFloat=0;PageRenderer.paperColor(paper).getRed(&r,green:&g,blue:&b,alpha:nil);return [r,g,b].map {Double($0*255)}
+        }
+        let passive=book.contentFrames[1],pageHeight=1000*BookPresentation.pageScale(passive.size)
+        XCTAssertGreaterThan(passive.maxY-pageHeight,40)
+        // The page keeps its own paper; the strip of book beneath it is common surface and follows the active page, as at rest.
+        for (value,expected) in zip(sample(CGPoint(x:passive.minX+60,y:8)),components("rose")) {XCTAssertEqual(value,expected,accuracy:3)}
+        for (value,expected) in zip(sample(CGPoint(x:passive.midX,y:(pageHeight+passive.maxY)/2)),components("classic")) {XCTAssertEqual(value,expected,accuracy:3)}
+    }
+}
+
+extension NotebookFeatureTests {
+    func testLiveLeavesReportTheirOwnPagesSoATurnSnapshotCanGiveWay() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Spreads",contents:(1...5).map {index in var content=PageContent();content.textBlocks=[TextBlock(text:"Seite \(index)")];return content})
+        let session=EditorSession(store:store,snapshot:note);await session.loadFonts();session.select(pageID:note.pages[1].id)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let captured=LiveLeaves()
+        let window=UIWindow(windowScene:scene),host=UIHostingController(rootView:SpreadWorkspace(session:session,notes:[note.note],onSelect:{_ in},onAdd:{}).environment(\.horizontalSizeClass,.regular).environment(\.liveLeaves,captured))
+        window.rootViewController=host;window.makeKeyAndVisible();defer {window.isHidden=true}
+        host.view.frame=CGRect(x:0,y:0,width:1200,height:900);host.view.setNeedsLayout();host.view.layoutIfNeeded()
+        func passives(_ c:UIViewController) -> [FrozenPaperController] { (c as? FrozenPaperController).map{[$0]} ?? c.children.flatMap(passives) }
+        let ids=note.pages.map(\.id)
+        XCTAssertEqual(NotebookView.livePagesNeeded(active:ids[1],notes:[note.note],spread:true,indexPresented:false),Set(ids[1...2]))
+        XCTAssertEqual(NotebookView.livePagesNeeded(active:ids[1],notes:[note.note],spread:true,indexPresented:true),[ids[1]])
+        XCTAssertEqual(NotebookView.livePagesNeeded(active:ids[1],notes:[note.note],spread:false,indexPresented:false),[ids[1]])
+        XCTAssertEqual(NotebookView.livePagesNeeded(active:ids[0],notes:[note.note],spread:true,indexPresented:false),[ids[0]],"page 1 faces the inside cover")
+        // The canvas reports through its session, the neighbour leaf through the shared box: each only for the page it really shows.
+        await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in session.loadedPageID == ids[1] && captured.pages == [ids[2]]},object:nil)],timeout:5)
+        XCTAssertNotNil(passives(host).first?.image.image)
+        session.select(pageID:ids[3]);host.view.setNeedsLayout();host.view.layoutIfNeeded()
+        await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in session.loadedPageID == ids[3] && captured.pages == [ids[4]]},object:nil)],timeout:5)
+        XCTAssertNotNil(passives(host).first?.image.image)
+    }
+    // Night paper comes and goes with the screen. The live leaf redraws at once; the leaf beside it showed its old picture on the other paper until the new one was drawn.
+    func testTheNeighbourLeafNeverShowsThePictureOfTheOtherPaper() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Night",contents:(1...3).map {index in var content=PageContent();content.textBlocks=[TextBlock(text:"Seite \(index)")];return content})
+        let session=EditorSession(store:store,snapshot:note);await session.loadFonts();session.select(pageID:note.pages[1].id)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let captured=LiveLeaves(),ids=note.pages.map(\.id)
+        func book(dark: Bool) -> AnyView {AnyView(SpreadWorkspace(session:session,notes:[note.note],onSelect:{_ in},onAdd:{}).environment(\.horizontalSizeClass,.regular).environment(\.liveLeaves,captured).environment(\.paperAppearance,PaperAppearance(dark:dark)))}
+        let window=UIWindow(windowScene:scene),host=UIHostingController(rootView:book(dark:false))
+        window.rootViewController=host;window.makeKeyAndVisible();defer {window.isHidden=true}
+        host.view.frame=CGRect(x:0,y:0,width:1200,height:900);host.view.setNeedsLayout();host.view.layoutIfNeeded()
+        func passives(_ c:UIViewController) -> [FrozenPaperController] { (c as? FrozenPaperController).map{[$0]} ?? c.children.flatMap(passives) }
+        // Whether a picture is drawn on light paper, from the mean of all its pixels: the paper outweighs the few letters.
+        func light(_ image: UIImage?) -> Bool? {
+            guard let cg=image?.cgImage else {return nil}
+            var pixel=[UInt8](repeating:0,count:4)
+            let context=CGContext(data:&pixel,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+            context?.interpolationQuality = .medium;context?.draw(cg,in:CGRect(x:0,y:0,width:1,height:1));return pixel[0]>128
+        }
+        await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in captured.pages == [ids[2]] && !passives(host).isEmpty},object:nil)],timeout:5)
+        XCTAssertEqual(light(passives(host).first?.image.image),true)
+        for dark in [true,false] {
+            host.rootView=book(dark:dark);host.view.setNeedsLayout();host.view.layoutIfNeeded()
+            // Until the new picture is drawn the leaf shows bare paper of the new kind, and a turn may not take it for the page.
+            XCTAssertFalse(passives(host).contains {light($0.image.image) == dark},"no picture on the old paper, dark \(dark)")
+            XCTAssertTrue(passives(host).isEmpty,"bare paper until the picture for the new paper is drawn, dark \(dark)");XCTAssertEqual(captured.pages,[],"dark \(dark)")
+            await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in captured.pages == [ids[2]] && !passives(host).isEmpty},object:nil)],timeout:5)
+            XCTAssertEqual(light(passives(host).first?.image.image),!dark,"the new picture has the new paper, dark \(dark)")
+        }
+    }
+}
+
+extension NotebookFeatureTests {
+    func testTitleSearchListsANoteOnceAndTrashOmitsExpiredNotes() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let planner=try await store.createNote(title:"Planer 2027",contents:[PageContent(),PageContent(),PageContent()])
+        var text=PageContent();text.textBlocks=[TextBlock(text:"Der Plan steht")]
+        let other=try await store.createNote(title:"Notiz",contents:[PageContent(),text])
+        let hits=try await store.search(query:"plan",scope:"notes")
+        XCTAssertEqual(hits.map(\.pageID),[planner.pages[0].id,other.pages[1].id],"a title match lists its note once, a text match lists its page")
+        let old=try await store.createNote(title:"Alt",contents:[PageContent()]),recent=try await store.createNote(title:"Neu",contents:[PageContent()])
+        try await store.trash(noteID:old.note.id,now:Date().addingTimeInterval(-31*86400));try await store.trash(noteID:recent.note.id)
+        let trash=try await store.search(query:"",scope:"trash")
+        XCTAssertEqual(trash.map(\.note.id),[recent.note.id],"a note past its 30 days can no longer be restored and is not offered")
+    }
+    func testLeavingTheAppSavesADraftBeforeItsAutosave() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),store=try await NotebookStore.open(root:root)
+        var content=PageContent();content.textBlocks=[TextBlock(text:"alt")]
+        let note=try await store.createNote(title:"Hintergrund",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        var edited=content;edited.textBlocks[0].text="alt und neu";session.setDraft(edited,pageID:note.pages[0].id)
+        await NotebookView.saveForBackground([session])
+        let reopened=try await NotebookStore.open(root:root),page=try await reopened.openPage(id:note.pages[0].id)
+        XCTAssertEqual(page.content.textBlocks[0].text,"alt und neu")
+    }
+    // A save already on its way made the flush give up, and the background task ended with newer words unsaved. Until Build 35 the widget's refresh happened to keep the task alive a little longer.
+    func testLeavingTheAppWaitsForASaveThatIsRunning() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),store=try await NotebookStore.open(root:root)
+        var content=PageContent();content.textBlocks=[TextBlock(text:"alt")]
+        let note=try await store.createNote(title:"Hintergrund",contents:[content]),session=EditorSession(store:store,snapshot:note),id=note.pages[0].id
+        var first=content;first.textBlocks[0].text="eins";session.setDraft(first,pageID:id)
+        let running=Task {try await session.flush()}
+        for _ in 0..<1000 where !session.busy {await Task.yield()}
+        XCTAssertTrue(session.busy,"The first save is on its way")
+        var second=first;second.textBlocks[0].text="eins und zwei";session.setDraft(second,pageID:id)
+        await NotebookView.saveForBackground([session]);try await running.value
+        let reopened=try await NotebookStore.open(root:root),page=try await reopened.openPage(id:id)
+        XCTAssertEqual(page.content.textBlocks[0].text,"eins und zwei")
+    }
+    func testCoreErrorTextsHaveGermanTranslations() throws {
+        let german=try XCTUnwrap(Bundle.main.path(forResource:"de",ofType:"lproj").flatMap {Bundle(path:$0)})
+        for key in ["This library uses an unsupported version. Your data was kept.","The saved content is invalid. Your data was kept.","The requested page or note could not be found.","This page changed. Reopen it before saving; your draft has not been saved.","A note must keep at least one page.","An asset failed its integrity check. Your data was kept.","This asset is invalid or too large.","The 30-day restoration period has ended.","Preview"] {
+            XCTAssertNotEqual(german.localizedString(forKey:key,value:key,table:nil),key,"no German text for: \(key)")
+        }
+    }
+}
+
+extension NotebookFeatureTests {
+    func testUndoAfterADismissedKeyboardReturnsTheCaretToItsBlock() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.textBlocks=[TextBlock(text:"")]
+        let note=try await store.createNote(title:"Undo focus",contents:[content])
+        let session=EditorSession(store:store,snapshot:note);await session.loadFonts()
+        session.selectedElementID=content.textBlocks[0].id;try await session.setMode(.typing)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let window=UIWindow(windowScene:scene),host=UIHostingController(rootView:SpreadWorkspace(session:session,notes:[note.note],onSelect:{_ in},onAdd:{}))
+        window.rootViewController=host;window.makeKeyAndVisible();defer {window.isHidden=true}
+        host.view.layoutIfNeeded();try await Task.sleep(for:.milliseconds(150))
+        let text=try XCTUnwrap(host.view.findFirstResponder() as? TextBlockView)
+        text.insertText("Größe Äß");try await Task.sleep(for:.milliseconds(300))
+        try await session.flush();XCTAssertTrue(session.canUndo)
+        let typed=try XCTUnwrap(host.view.findFirstResponder() as? TextBlockView)
+        XCTAssertTrue(typed.resignFirstResponder());try await Task.sleep(for:.milliseconds(100))
+        XCTAssertNil(host.view.findFirstResponder())
+        // Undo hands the caret back to its block. The editor learns of it inside a SwiftUI update and takes focus one turn later.
+        try await session.undo()
+        let id=content.textBlocks[0].id
+        await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in (host.view.findFirstResponder() as? TextBlockView)?.blockID == id},object:nil)],timeout:5)
+        XCTAssertEqual(session.activeContent.textBlocks.first?.text,"")
+    }
+    func testKeyboardDismissedInASecondBlockStaysDismissed() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.version=2
+        let region=content.template.writingRegions[0]
+        func block(_ text: String,line: Int) -> TextBlock {
+            let y=region.frame.y+(region.baselines[line]-region.baselines[0])
+            var block=TextBlock(text:text,frame:.init(x:region.frame.x,y:y,width:region.frame.width,height:region.frame.y+region.frame.height-y))
+            block.writingRegionID=region.id;block.baselineIndex=line;return block
+        }
+        content.textBlocks=[block("oben",line:0),block("unten",line:6)]
+        let note=try await store.createNote(title:"Two blocks",contents:[content])
+        let session=EditorSession(store:store,snapshot:note);await session.loadFonts()
+        session.selectedElementID=content.textBlocks[0].id;try await session.setMode(.typing)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let window=UIWindow(windowScene:scene),controller=PageCanvasController(session:session)
+        window.rootViewController=controller;window.makeKeyAndVisible();controller.view.layoutIfNeeded();defer {window.isHidden=true}
+        controller.refresh()
+        let views=controller.page.subviews.compactMap {$0 as? TextBlockView}
+        let upper=try XCTUnwrap(views.first {$0.blockID == content.textBlocks[0].id}),lower=try XCTUnwrap(views.first {$0.blockID == content.textBlocks[1].id})
+        XCTAssertTrue(upper.isFirstResponder)
+        // The reader moves the caret into the lower block without typing, then puts the keyboard away.
+        XCTAssertTrue(lower.becomeFirstResponder());XCTAssertTrue(lower.resignFirstResponder())
+        controller.refresh()
+        XCTAssertFalse(lower.isFirstResponder,"the keyboard must not come back on its own");XCTAssertFalse(upper.isFirstResponder)
+    }
+}
+
+extension NotebookFeatureTests {
+    func testTurnImageKeepsTheSaveStatusInThePageFoot() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Foot",contents:[PageContent()])
+        let book=BookPresentation(size:CGSize(width:600,height:900),regular:false,accessibility:false),leaf=book.pages[0]
+        let snapshot=try await NotebookFrozenRenderer.image(activeID:note.pages[0].id,notes:[note.note],sessions:[:],store:store,presentation:book)
+        let image=try XCTUnwrap(snapshot.cgImage)
+        // The status stands at the trailing end of the foot, clear of the centred page number.
+        let area=CGRect(x:leaf.maxX-132,y:leaf.maxY-book.footerHeight,width:120,height:book.footerHeight),width=Int(area.width),height=Int(area.height)
+        var pixels=[UInt8](repeating:0,count:width*height*4)
+        let context=try XCTUnwrap(CGContext(data:&pixels,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image,in:CGRect(x:-area.minX,y:-(CGFloat(image.height)-area.maxY),width:CGFloat(image.width),height:CGFloat(image.height)))
+        let paper=Array(pixels.prefix(3))
+        let ink=stride(from:0,to:pixels.count,by:4).filter {offset in (0..<3).contains {abs(Int(pixels[offset+$0])-Int(paper[$0]))>40}}.count
+        XCTAssertGreaterThan(ink,20,"the turn image shows \"Saved locally\" like the resting page")
+    }
+}
+
+extension NotebookFeatureTests {
+    func testTurnImageKeepsThePageWhereTheKeyboardScrolledIt() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.textBlocks=[TextBlock(text:"unten")]
+        let note=try await store.createNote(title:"Scrolled",contents:[content])
+        // A phone leaf: the whole page fits, so only the keyboard makes it scroll.
+        let book=BookPresentation(size:CGSize(width:382,height:644),regular:false,accessibility:false)
+        func image(_ y: CGFloat) async throws -> Data? { try await NotebookFrozenRenderer.image(activeID:note.pages[0].id,notes:[note.note],sessions:[:],store:store,presentation:book,offset:CGPoint(x:0,y:y)).pngData() }
+        let resting=try await image(0),scrolled=try await image(300)
+        XCTAssertNotEqual(resting,scrolled,"the turn image shows the page at the scrolled position")
+    }
+}
+
+extension NotebookFeatureTests {
+    // The reader's finding on the Duo: the page left an empty band below it. On the inner display each leaf now holds its page from top to bottom.
+    func testAPageFillsItsLeafWhereOnlyEmptyMarginsHaveToGo() {
+        func fit(_ leaf: CGSize) -> (width: CGFloat,height: CGFloat,cut: CGFloat) {
+            let scale=BookPresentation.pageScale(leaf)
+            return (720*scale,1000*scale,BookPresentation.viewportOffset(.zero,scale:scale,viewport:leaf).x/scale)
+        }
+        // Duo inner display in landscape: 951 x 669 pt, less the system bar on the trailing edge and the home indicator.
+        let book=BookPresentation(size:CGSize(width:867,height:635),regular:true,accessibility:false)
+        XCTAssertTrue(book.spread)
+        for frame in book.contentFrames {
+            let page=fit(frame.size)
+            XCTAssertEqual(page.height,frame.height,accuracy:0.5,"the page is as tall as its leaf")
+            XCTAssertGreaterThanOrEqual(page.width,frame.width);XCTAssertLessThanOrEqual(page.cut,48,"only empty margin falls outside the leaf")
+        }
+        // With the tool rail in the system's side column, as on the Duo, a leaf of the inner display has the proportions of the page: nothing is cut and nothing is left over.
+        let inner=BookPresentation(size:CGSize(width:867,height:635),regular:true,accessibility:false,rail:0)
+        XCTAssertTrue(inner.spread);XCTAssertEqual(inner.contentFrames.map(\.width),[433,433])
+        for frame in inner.contentFrames {
+            let page=fit(frame.size)
+            XCTAssertEqual(page.height,frame.height,accuracy:0.5);XCTAssertEqual(page.width,frame.width,accuracy:1);XCTAssertLessThan(page.cut,1)
+        }
+        // Duo outer display, 466 x 678 pt less the side column and the home indicator: the page is as tall as the leaf, and only margin is cut.
+        let outer=BookPresentation(size:CGSize(width:382,height:644),regular:false,accessibility:false,rail:0)
+        XCTAssertFalse(outer.spread);XCTAssertEqual(outer.contentFrames[0].size,CGSize(width:382,height:610))
+        let single=fit(outer.contentFrames[0].size)
+        XCTAssertEqual(single.height,610,accuracy:0.5);XCTAssertLessThanOrEqual(single.cut,48)
+        // Where the rail stays inside the leaf, the page grows as far as its content fits.
+        let railed=fit(CGSize(width:330,height:610))
+        XCTAssertEqual(railed.cut,48,accuracy:0.01);XCTAssertEqual(railed.height,1000*330/624,accuracy:0.5);XCTAssertGreaterThan(railed.height,458+60)
+        // A leaf wider than the page keeps the page at its width, and an enlarged page still pans.
+        let wide=fit(CGSize(width:900,height:700));XCTAssertEqual(wide.width,900,accuracy:0.01);XCTAssertEqual(wide.cut,0)
+        let doubled=BookPresentation.pageScale(CGSize(width:381,height:601),enlarged:true)
+        XCTAssertFalse(BookPresentation.restsCentred(scale:doubled,viewport:CGSize(width:381,height:601)))
+        XCTAssertEqual(BookPresentation.viewportOffset(CGPoint(x:100,y:0),scale:doubled,viewport:CGSize(width:381,height:601)).x,100*doubled,accuracy:0.01)
+    }
+    // The live editor, not only the arithmetic: the page view is as tall as the leaf and sits centred, with the keyboard down and up.
+    func testTheLiveEditorPageFillsADuoLeaf() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Fill",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let window=UIWindow(windowScene:scene),controller=PageCanvasController(session:session),root=UIViewController()
+        window.rootViewController=root;window.makeKeyAndVisible();defer {window.isHidden=true}
+        root.addChild(controller);root.view.addSubview(controller.view);controller.didMove(toParent:root)
+        controller.view.frame=CGRect(x:20,y:20,width:381,height:601);controller.view.layoutIfNeeded()
+        let page=controller.page.frame
+        XCTAssertEqual(page.height,601,accuracy:0.5);XCTAssertEqual(page.width,720*0.601,accuracy:0.5)
+        XCTAssertEqual(controller.scroll.contentOffset.x,(page.width-381)/2,accuracy:0.5,"the page rests centred")
+        XCTAssertEqual(controller.scroll.contentOffset.y,0,accuracy:0.5)
+        // A sideways nudge, as a scroll to the caret can give, does not stick.
+        controller.scroll.contentOffset.x=0
+        XCTAssertEqual(controller.scroll.contentOffset.x,(page.width-381)/2,accuracy:0.5)
+    }
+}
+
+
+extension NotebookFeatureTests {
+    // The tester's book: older notes on classic paper and one new note made with cream chosen in the template sheet. Both pages of a spread must show the same paper.
+    func testABookShowsEveryPageOnThePaperMostOfItsPagesHave() throws {
+        XCTAssertEqual(PaperAppearance.prevailing(Array(repeating:"classic",count:12)+["cream"]),"classic")
+        XCTAssertEqual(PaperAppearance.prevailing(["cream","classic"]),"cream","Among equals the first page decides")
+        XCTAssertNil(PaperAppearance.prevailing([]))
+        let previous=UserDefaults.standard.string(forKey:"paper")
+        addTeardownBlock { UserDefaults.standard.set(previous,forKey:"paper") }
+        var cream=PageContent();cream.version=2;cream.style.paper="cream"
+        func corner(_ content: PageContent) throws -> [UInt8] {
+            let image=try XCTUnwrap(try PageRenderer.image(content,resources:.init()).cgImage)
+            let probe=try XCTUnwrap(CGContext(data:nil,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+            probe.draw(image,in:CGRect(x:-20,y:20-CGFloat(image.height),width:CGFloat(image.width),height:CGFloat(image.height)))
+            return Array(UnsafeBufferPointer(start:try XCTUnwrap(probe.data).assumingMemoryBound(to:UInt8.self),count:3))
+        }
+        UserDefaults.standard.removeObject(forKey:"paper")
+        XCTAssertEqual(PageRenderer.paper(of:cream),"cream","A book that never chose a paper keeps what its pages have")
+        XCTAssertEqual(try corner(cream),[242,223,193])
+        UserDefaults.standard.set("classic",forKey:"paper")
+        XCTAssertEqual(PageRenderer.paper(of:cream),"classic")
+        XCTAssertEqual(try corner(cream),[247,246,242])
+    }
+}
+
+extension NotebookFeatureTests {
+    // Feedback from the iPhone Duo: "Ich möchte innerhalb einer Seite auch rein zoomen können."
+    func testAPinchZoomsThePageAroundTheFingersAndAPageChangeStartsWhole() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Zoom",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        let scene=try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first)
+        let window=UIWindow(windowScene:scene),controller=PageCanvasController(session:session),root=UIViewController()
+        window.rootViewController=root;window.makeKeyAndVisible();defer {window.isHidden=true}
+        root.addChild(controller);root.view.addSubview(controller.view);controller.didMove(toParent:root)
+        controller.view.frame=CGRect(x:20,y:20,width:381,height:601);controller.view.layoutIfNeeded()
+        let whole=controller.page.frame.width,scroll=controller.scroll
+        XCTAssertTrue(NotebookView.canPrepareLeafTurn(session))
+        // The fingers rest a third down the leaf, right of its middle.
+        let anchor=CGPoint(x:250,y:200)
+        let before=CGPoint(x:(scroll.contentOffset.x+anchor.x)/controller.page.transform.a,y:(scroll.contentOffset.y+anchor.y)/controller.page.transform.a)
+        controller.setZoom(2,around:anchor)
+        XCTAssertEqual(session.zoom,2);XCTAssertEqual(controller.page.frame.width,whole*2,accuracy:0.5)
+        let after=CGPoint(x:(scroll.contentOffset.x+anchor.x)/controller.page.transform.a,y:(scroll.contentOffset.y+anchor.y)/controller.page.transform.a)
+        XCTAssertEqual(after.x,before.x,accuracy:0.5);XCTAssertEqual(after.y,before.y,accuracy:0.5)
+        XCTAssertFalse(NotebookView.canPrepareLeafTurn(session),"A zoomed page has no turn layer")
+        // A zoomed page moves in both directions.
+        scroll.contentOffset=CGPoint(x:10,y:300)
+        XCTAssertEqual(scroll.contentOffset.x,10,accuracy:0.5);XCTAssertEqual(scroll.contentOffset.y,300,accuracy:0.5)
+        controller.setZoom(9,around:anchor);XCTAssertEqual(session.zoom,3)
+        controller.setZoom(0.2,around:anchor)
+        XCTAssertEqual(session.zoom,1);XCTAssertEqual(controller.page.frame.width,whole,accuracy:0.5)
+        XCTAssertEqual(scroll.contentOffset.x,(whole-381)/2,accuracy:0.5,"the whole page rests centred again");XCTAssertEqual(scroll.contentOffset.y,0,accuracy:0.5)
+        XCTAssertTrue(NotebookView.canPrepareLeafTurn(session))
+    }
+}
+
+extension NotebookFeatureTests {
+    func testNightPaperChangesTheAppearanceTheLeafKeyAndTheEditorBothWays() async throws {
+        XCTAssertNotEqual(PaperAppearance(dark:true),PaperAppearance())
+        XCTAssertEqual(PaperAppearance(dark:true).uiColor,PageRenderer.paperColor("classic",dark:true))
+        let key=LeafPreparationKey(store:UUID(),restore:0,revision:0,active:UUID(),presentation:BookPresentation(size:CGSize(width:440,height:900),regular:false,accessibility:false),offset:.zero,enlarged:false,density:3,contents:[:])
+        var night=key;night.dark=true;XCTAssertNotEqual(key,night)
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.version=2;var block=TextBlock(text:"MMMMMMMM",frame:.init(x:40,y:40,width:600,height:200));block.fontSize=36;content.textBlocks=[block]
+        let note=try await store.createNote(title:"Night",contents:[content]),session=EditorSession(store:store,snapshot:note)
+        let controller=PageCanvasController(session:session),window=UIWindow(frame:CGRect(x:0,y:0,width:720,height:1000))
+        window.rootViewController=controller;window.isHidden=false;defer {window.isHidden=true}
+        let text=try XCTUnwrap(controller.page.subviews.compactMap{$0 as? UITextView}.first)
+        // The lightest and darkest pixel of the typed words, as the screen shows them.
+        func extremes() -> (lightest: Int,darkest: Int) {
+            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=true
+            let image=UIGraphicsImageRenderer(size:text.bounds.size,format:format).image { _ in controller.view.backgroundColor?.setFill();UIRectFill(text.bounds);text.drawHierarchy(in:text.bounds,afterScreenUpdates:true) }.cgImage!
+            let width=image.width,height=image.height;var bytes=[UInt8](repeating:0,count:width*height*4)
+            bytes.withUnsafeMutableBytes { CGContext(data:$0.baseAddress,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(image,in:CGRect(x:0,y:0,width:width,height:height)) }
+            let sums=stride(from:0,to:bytes.count,by:4).map { Int(bytes[$0])+Int(bytes[$0+1])+Int(bytes[$0+2]) };return (sums.max()!,sums.min()!)
+        }
+        for dark in [true,false,true,false] {
+            controller.setPaperAppearance(PaperAppearance(dark:dark));controller.view.layoutIfNeeded()
+            XCTAssertEqual(controller.overrideUserInterfaceStyle,dark ? .dark : .light)
+            XCTAssertEqual(controller.palette.colorUserInterfaceStyle,dark ? .dark : .light);XCTAssertEqual(controller.palette.overrideUserInterfaceStyle,dark ? .dark : .light)
+            XCTAssertEqual(controller.view.backgroundColor,PageRenderer.paperColor("classic",dark:dark))
+            XCTAssertEqual(text.traitCollection.userInterfaceStyle,dark ? .dark : .light)
+            let shown=extremes()
+            if dark { XCTAssertGreaterThan(shown.lightest,600,"typed black turns light on night paper");XCTAssertLessThan(shown.darkest,120) }
+            else { XCTAssertLessThan(shown.darkest,120,"and black again on light paper");XCTAssertGreaterThan(shown.lightest,600) }
+        }
+        // A turn image on night paper: the foot of the leaf is night paper and its page number is light.
+        let book=BookPresentation(size:CGSize(width:600,height:900),regular:false,accessibility:false),leaf=book.pages[0]
+        let snapshot=try await NotebookFrozenRenderer.image(activeID:note.pages[0].id,notes:[note.note],sessions:[:],store:store,presentation:book,dark:true),turn=try XCTUnwrap(snapshot.cgImage)
+        let foot=CGRect(x:leaf.minX,y:leaf.maxY-book.footerHeight,width:leaf.width,height:book.footerHeight),width=Int(foot.width),height=Int(foot.height)
+        var pixels=[UInt8](repeating:0,count:width*height*4)
+        pixels.withUnsafeMutableBytes { CGContext(data:$0.baseAddress,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!.draw(turn,in:CGRect(x:-foot.minX,y:-(CGFloat(turn.height)-foot.maxY),width:CGFloat(turn.width),height:CGFloat(turn.height))) }
+        let sums=stride(from:0,to:pixels.count,by:4).map { Int(pixels[$0])+Int(pixels[$0+1])+Int(pixels[$0+2]) }
+        XCTAssertLessThan(sums[0],120,"the foot is night paper");XCTAssertGreaterThan(sums.max()!,450,"the page number shows light on it")
+    }
+    func testTypedTextCopiedOnNightPaperLeavesTheAppInItsLightInk() throws {
+        var content=PageContent();content.version=2
+        let view=TextBlockView(block:TextBlock(text:"Night",frame:.init(x:40,y:40,width:600,height:200)),content:content,versions:[])
+        view.overrideUserInterfaceStyle = .dark;view.selectedRange=NSRange(location:0,length:5)
+        let old=UIPasteboard.general.items;defer {UIPasteboard.general.items=old}
+        UITraitCollection(userInterfaceStyle:.dark).performAsCurrent {view.copy(nil)}
+        XCTAssertEqual(UIPasteboard.general.string,"Night")
+        XCTAssertEqual(TextBlockView.ink("black").resolvedColor(with:UITraitCollection(userInterfaceStyle:.light)).cgColor.colorSpace?.model,.monochrome,"black stays grey-space for print")
+        // Text blocks take no attribute edits, so UIKit copies plain text; should rich text ever come along, it must carry the light ink.
+        for type in UIPasteboard.general.types where !type.contains("plain-text") {
+            guard let data=UIPasteboard.general.data(forPasteboardType:type) else {continue}
+            let text=(try? NSAttributedString(data:data,options:[:],documentAttributes:nil)) ?? (try? NSKeyedUnarchiver.unarchivedObject(ofClasses:[NSAttributedString.self,UIColor.self,UIFont.self,NSParagraphStyle.self],from:data)) as? NSAttributedString
+            guard let text,text.length>0,let ink=text.attribute(.foregroundColor,at:0,effectiveRange:nil) as? UIColor else {continue}
+            var white:CGFloat=1;ink.resolvedColor(with:UITraitCollection(userInterfaceStyle:.dark)).getWhite(&white,alpha:nil)
+            XCTAssertLessThan(white,0.1,"\(type) carries the night ink out of the app")
+        }
+    }
+}
+
+extension NotebookFeatureTests {
+    // Feedback from the iPhone Duo, Build 20, unfolded: the right page could not be turned onward. Inner display 951 x 669, the system column at the right, the fold down the middle, flat or bent.
+    // The real pager is laid out at the frame the notebook gives it, so the edges and corners are those viewDidLoad derives, not ones set by hand.
+    func testTheRightPageOfTheDuoSpreadTurnsOnward() {
+        let ids=(0..<7).map{_ in UUID()},notes=[Note(title:"Duo spread",orderKey:0,pageIDs:ids)]
+        let image=UIGraphicsImageRenderer(size:CGSize(width:10,height:10)).image {context in UIColor.white.setFill();context.fill(CGRect(x:0,y:0,width:10,height:10))}
+        for column in [54,59.33,59+1.0/3,62,84] as [CGFloat] { for bent in [false,true] { for lower in [0,21,33] as [CGFloat] {
+            let fold=BookPresentation.Exclusion(frame:bent ? CGRect(x:445,y:0,width:61,height:669) : CGRect(x:475.5,y:0,width:0,height:669),division:true,active:bent)
+            let book=BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[fold],rail:0,column:column,bottom:lower)
+            let label="column \(column), \(bent ? "bent" : "flat"), lower strip \(lower)"
+            XCTAssertTrue(book.spread,label);guard book.spread else {continue}
+            XCTAssertEqual(book.pages[0].maxX,476,accuracy:0.01,label);XCTAssertEqual(book.pages[1].minX,476,accuracy:0.01,label);XCTAssertEqual(book.pages[1].maxX,951,accuracy:0.01,label)
+            XCTAssertEqual(book.written[1].maxX,951-column,accuracy:0.01,label);XCTAssertEqual(book.written[1].maxY,669-lower,accuracy:0.01,label)
+            // The live page and the page beside it: the editor gets the content frame of its leaf, the neighbour the other one.
+            XCTAssertEqual(book.contentFrames[1].maxX,951-column,accuracy:0.01,label);XCTAssertEqual(book.contentFrames[0].minX,book.written[0].minX,accuracy:0.01,label)
+            XCTAssertEqual(book.contentFrames[1].height,669-lower-34,accuracy:0.01,label)
+            for (active,next,offset) in [(2,3,1),(1,3,2)] {
+                let plan=LeafTurnPlan(active:ids[active],notes:notes,presentation:book)
+                XCTAssertTrue(plan.centerSpine && plan.supportsCurl,label);XCTAssertEqual(plan.next,ids[next],label);XCTAssertEqual(plan.direction(to:ids[next]),.forward,label)
+                XCTAssertEqual(plan.frame,book.pages[0].union(book.pages[1]),label)
+                XCTAssertEqual(PageEditor.turnOffset(1,index:active,spread:true),offset,label)
+                for reading in [true,false] {
+                    let key=LeafPreparationKey(store:UUID(),restore:0,revision:0,active:ids[active],presentation:book,offset:.zero,enlarged:false,density:1,contents:[:],broadEdges:reading)
+                    let targets=[plan.previous,ids[active],plan.next].compactMap{$0}
+                    let leaves=PreparedLeaves(key:key,plan:plan,targets:targets,images:Array(repeating:image,count:targets.count*2),current:1)
+                    let root=UIViewController(),controller=LeafPagerController(leaves:leaves,destination:nil,onBegin:{_,_ in true},onFinish:{_,_,_ in})
+                    root.loadViewIfNeeded();root.addChild(controller);root.view.addSubview(controller.view);controller.didMove(toParent:root)
+                    controller.view.frame=plan.frame;controller.view.layoutIfNeeded()
+                    func takes(_ x: CGFloat,_ y: CGFloat) -> Bool {controller.view.hitTest(CGPoint(x:x-plan.frame.minX,y:y-plan.frame.minY),with:nil) === controller.view}
+                    let edge=book.written[1].maxX,bottom=book.written[1].maxY,mode="\(label), page \(active+1) active, \(reading ? "reading" : "typing or drawing")"
+                    XCTAssertTrue(takes(edge-20,40),"Upper outer corner of the right page, \(mode)");XCTAssertTrue(takes(edge-20,bottom-40),"Lower outer corner of the right page, \(mode)")
+                    // As built: while typing or drawing the edge between the corners belongs to the page. With finger drawing nothing else takes it there; DuoSpreadTurnUITests shows that turn fail.
+                    XCTAssertEqual(takes(edge-20,334),reading,"Outer edge of the right page takes the leaf while reading, \(mode)")
+                    XCTAssertFalse(takes(edge-200,334),"The middle of the right page is left to the editor and the grab on the scene, \(mode)")
+                    controller.invalidate()
+                }
+            }
+        }}}
+    }
+    // The leaves curl only from a center spine, which needs two leaves of one width. These inputs could break that: a column too narrow for the rail,
+    // where the view keeps out of the column and the rail goes back on the leaf; a fold off the middle; a flat fold the system reports with a width.
+    func testTheDuoSpreadKeepsItsSpineWhereColumnAndFoldMove() {
+        let ids=(0..<7).map{_ in UUID()},notes=[Note(title:"Duo spread",orderKey:0,pageIDs:ids)]
+        let image=UIGraphicsImageRenderer(size:CGSize(width:10,height:10)).image {context in UIColor.white.setFill();context.fill(CGRect(x:0,y:0,width:10,height:10))}
+        let fold={(x: CGFloat,width: CGFloat,active: Bool) in BookPresentation.Exclusion(frame:CGRect(x:x-width/2,y:0,width:width,height:669),division:true,active:active)}
+        let cases:[(String,BookPresentation)]=[
+            ("column 44, rail on the leaf",BookPresentation(size:CGSize(width:951-44,height:669),regular:true,accessibility:false,regions:[fold(475.5,0,false)])),
+            ("column 51.67, rail on the leaf",BookPresentation(size:CGSize(width:951-51.67,height:669),regular:true,accessibility:false,regions:[fold(475.5,0,false)])),
+            ("fold at 470",BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[fold(470,0,false)],rail:0,column:59.33,bottom:21)),
+            ("fold at 482",BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[fold(482,0,false)],rail:0,column:59.33,bottom:21)),
+            ("flat fold 20 wide",BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[fold(475.5,20,false)],rail:0,column:59.33,bottom:21)),
+            ("bent fold off the middle",BookPresentation(size:CGSize(width:951,height:669),regular:true,accessibility:false,regions:[fold(480,61,true)],rail:0,column:62,bottom:33))]
+        for (label,book) in cases {
+            XCTAssertTrue(book.spread,label);guard book.spread else {continue}
+            let plan=LeafTurnPlan(active:ids[2],notes:notes,presentation:book)
+            XCTAssertTrue(plan.centerSpine,"\(label): \(book.pages)");XCTAssertEqual(plan.next,ids[3],label)
+            let key=LeafPreparationKey(store:UUID(),restore:0,revision:0,active:ids[2],presentation:book,offset:.zero,enlarged:false,density:1,contents:[:],broadEdges:true)
+            let targets=[plan.previous,ids[2],plan.next].compactMap{$0}
+            let root=UIViewController(),controller=LeafPagerController(leaves:PreparedLeaves(key:key,plan:plan,targets:targets,images:Array(repeating:image,count:targets.count*2),current:1),destination:nil,onBegin:{_,_ in true},onFinish:{_,_,_ in})
+            root.loadViewIfNeeded();root.addChild(controller);root.view.addSubview(controller.view);controller.didMove(toParent:root)
+            controller.view.frame=plan.frame;controller.view.layoutIfNeeded()
+            func takes(_ x: CGFloat,_ y: CGFloat) -> Bool {controller.view.hitTest(CGPoint(x:x-plan.frame.minX,y:y-plan.frame.minY),with:nil) === controller.view}
+            // Where the rail stands on the leaf the corner lies beyond it, at the edge of the leaf; in the column the corner ends at the written page.
+            let corner=(book.rail>0 ? book.pages[1].maxX : book.written[1].maxX)-20
+            XCTAssertTrue(takes(corner,40),"\(label): upper outer corner");XCTAssertTrue(takes(corner,book.written[1].maxY-40),"\(label): lower outer corner")
+            XCTAssertTrue(takes(book.written[1].maxX-book.rail-20,334),"\(label): outer edge while reading")
+            controller.invalidate()
+        }
     }
 }

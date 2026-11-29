@@ -258,6 +258,23 @@
         }
       }
     },
+    "A note must keep at least one page.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Notiz braucht mindestens eine Seite."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A note must keep at least one page."
+          }
+        }
+      }
+    },
     "A pending transfer could not be prepared. Retry after local work finishes.": {
       "extractionState": "stale",
       "localizations": {
@@ -523,6 +540,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alternative text"
+          }
+        }
+      }
+    },
+    "An asset failed its integrity check. Your data was kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Datei hat die Integritätsprüfung nicht bestanden. Deine Daten sind unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An asset failed its integrity check. Your data was kept."
           }
         }
       }
@@ -1362,6 +1396,54 @@
         }
       }
     },
+    "Copy report": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bericht kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy report"
+          }
+        }
+      }
+    },
+    "MeetingBook stopped unexpectedly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook wurde unerwartet beendet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook stopped unexpectedly"
+          }
+        }
+      }
+    },
+    "The report names the error and the place in the app where it happened. Copy it to send it with your feedback.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Bericht nennt den Fehler und die Stelle in der App, an der er auftrat. Kopiere ihn und schick ihn mit deiner Rückmeldung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The report names the error and the place in the app where it happened. Copy it to send it with your feedback."
+          }
+        }
+      }
+    },
     "Copy page": {
       "extractionState": "stale",
       "localizations": {
@@ -2035,6 +2117,22 @@
       "comment": "Intentional literal: font specimen, proper name, native language name or file-format abbreviation.",
       "shouldTranslate": false
     },
+    "Erase": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Radieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erase"
+          }
+        }
+      }
+    },
     "Eraser": {
       "extractionState": "stale",
       "localizations": {
@@ -2689,6 +2787,346 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ink"
+          }
+        }
+      }
+    },
+    "of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "von %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of %lld"
+          }
+        }
+      }
+    },
+    "Page overview": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seitenübersicht"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page overview"
+          }
+        }
+      }
+    },
+    "Pages: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seiten: %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pages: %lld"
+          }
+        }
+      }
+    },
+    "Close": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close"
+          }
+        }
+      }
+    },
+    "Normal text": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normaler Text"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Normal text"
+          }
+        }
+      }
+    },
+    "Heading": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heading"
+          }
+        }
+      }
+    },
+    "Bulleted list": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufzählung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bulleted list"
+          }
+        }
+      }
+    },
+    "Checklist": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checkliste"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checklist"
+          }
+        }
+      }
+    },
+    "Paragraph": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absatz"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paragraph"
+          }
+        }
+      }
+    },
+    "Import PDF": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF importieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import PDF"
+          }
+        }
+      }
+    },
+    "Importing PDF": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF wird importiert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing PDF"
+          }
+        }
+      }
+    },
+    "Importing PDF: page %lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF wird importiert: Seite %lld von %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importing PDF: page %lld of %lld"
+          }
+        }
+      }
+    },
+    "PDF page %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF-Seite %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PDF page %lld"
+          }
+        }
+      }
+    },
+    "Handwriting on PDF page %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handschrift auf PDF-Seite %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Handwriting on PDF page %lld"
+          }
+        }
+      }
+    },
+    "Imported PDF": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Importiertes PDF"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported PDF"
+          }
+        }
+      }
+    },
+    "Whole page": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganze Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whole page"
+          }
+        }
+      }
+    },
+    "With room for notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Platz für Notizen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With room for notes"
+          }
+        }
+      }
+    },
+    "“Whole page” fills each page with one PDF page and turns wide ones. “With room for notes” puts each PDF page on a left page and a free lined page beside it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Ganze Seite“ füllt jede Seite mit einer PDF-Seite und dreht breite Seiten. „Mit Platz für Notizen“ legt jede PDF-Seite auf eine linke Seite und daneben eine freie linierte Seite."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Whole page” fills each page with one PDF page and turns wide ones. “With room for notes” puts each PDF page on a left page and a free lined page beside it."
+          }
+        }
+      }
+    },
+    "This PDF is protected by a password.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses PDF ist mit einem Passwort geschützt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF is protected by a password."
+          }
+        }
+      }
+    },
+    "This PDF has %lld pages. The first %lld are imported.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses PDF hat %lld Seiten. Importiert werden die ersten %lld."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This PDF has %lld pages. The first %lld are imported."
           }
         }
       }
@@ -3422,22 +3860,6 @@
         }
       }
     },
-    "MeetingBook works offline without registration. It does not record audio, read your location or contacts, run analytics, or recognize text in drawings.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MeetingBook funktioniert offline ohne Registrierung. Die App nimmt keinen Ton auf, liest weder Standort noch Kontakte aus, nutzt keine Nutzungsanalyse und erkennt keinen Text in Zeichnungen."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MeetingBook works offline without registration. It does not record audio, read your location or contacts, run analytics, or recognize text in drawings."
-          }
-        }
-      }
-    },
     "Merge adds all current local content as new copies to this cloud library. Keep separate opens the cloud library and retains the local library on this device.": {
       "localizations": {
         "de": {
@@ -3567,6 +3989,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Month: %lld"
+          }
+        }
+      }
+    },
+    "Move after next page": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hinter die nächste Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move after next page"
+          }
+        }
+      }
+    },
+    "Move before previous page": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vor die vorige Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move before previous page"
           }
         }
       }
@@ -3956,22 +4412,6 @@
         }
       }
     },
-    "Off by default. Enabling copies up to 120 characters from each linked page to system widget surfaces. Only saved text is copied; images and handwriting are not shared.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Standardmäßig aus. Beim Aktivieren werden bis zu 120 Zeichen jeder verknüpften Seite in System-Widgets kopiert. Nur gespeicherter Text wird kopiert; Bilder und Handschrift werden nicht geteilt."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Off by default. Enabling copies up to 120 characters from each linked page to system widget surfaces. Only saved text is copied; images and handwriting are not shared."
-          }
-        }
-      }
-    },
     "Offline. Changes remain queued.": {
       "extractionState": "stale",
       "localizations": {
@@ -4345,6 +4785,22 @@
         }
       }
     },
+    "Page turning sound": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geräusch beim Blättern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page turning sound"
+          }
+        }
+      }
+    },
     "Page: %@": {
       "extractionState": "stale",
       "localizations": {
@@ -4564,6 +5020,23 @@
         }
       }
     },
+    "Preview": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorschau"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preview"
+          }
+        }
+      }
+    },
     "Preview a saved revision before restoring it. Your current page is kept in history.": {
       "localizations": {
         "de": {
@@ -4610,22 +5083,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Preview page %lld"
-          }
-        }
-      }
-    },
-    "Preview removal is pending. Previously cached text may still be visible.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Entfernen der Vorschau steht noch aus. Zuvor zwischengespeicherter Text kann weiterhin sichtbar sein."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preview removal is pending. Previously cached text may still be visible."
           }
         }
       }
@@ -4999,6 +5456,23 @@
         }
       }
     },
+    "Remove image": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bild entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove image"
+          }
+        }
+      }
+    },
     "Remove page": {
       "extractionState": "stale",
       "localizations": {
@@ -5016,6 +5490,40 @@
         }
       }
     },
+    "Rename": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umbenennen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename"
+          }
+        }
+      }
+    },
+    "Rename note": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notiz umbenennen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename note"
+          }
+        }
+      }
+    },
     "Replace library": {
       "extractionState": "stale",
       "localizations": {
@@ -5029,6 +5537,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Replace library"
+          }
+        }
+      }
+    },
+    "Reset cover": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einband zurücksetzen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset cover"
           }
         }
       }
@@ -5386,23 +5910,6 @@
         }
       }
     },
-    "Retry widget update": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Widget erneut aktualisieren"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retry widget update"
-          }
-        }
-      }
-    },
     "Review conflict": {
       "extractionState": "stale",
       "localizations": {
@@ -5465,6 +5972,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rose"
+          }
+        }
+      }
+    },
+    "Rotate": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotate"
+          }
+        }
+      }
+    },
+    "Rotate 90 degrees": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um 90 Grad drehen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rotate 90 degrees"
           }
         }
       }
@@ -5882,23 +6421,6 @@
         }
       }
     },
-    "Show note text in widgets": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notiztext in Widgets anzeigen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show note text in widgets"
-          }
-        }
-      }
-    },
     "Sign in to iCloud in Settings to use transfer. Local work remains available.": {
       "extractionState": "stale",
       "localizations": {
@@ -6162,6 +6684,124 @@
         }
       }
     },
+    "The 30-day restoration period has ended.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Frist von 30 Tagen zum Wiederherstellen ist abgelaufen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The 30-day restoration period has ended."
+          }
+        }
+      }
+    },
+    "The requested page or note could not be found.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die gewünschte Seite oder Notiz wurde nicht gefunden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The requested page or note could not be found."
+          }
+        }
+      }
+    },
+    "The saved content is invalid. Your data was kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der gespeicherte Inhalt ist ungültig. Deine Daten sind unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved content is invalid. Your data was kept."
+          }
+        }
+      }
+    },
+    "This asset is invalid or too large.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei ist ungültig oder zu groß."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This asset is invalid or too large."
+          }
+        }
+      }
+    },
+    "This picture is too large to rotate.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Bild ist zu groß zum Drehen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This picture is too large to rotate."
+          }
+        }
+      }
+    },
+    "This library uses an unsupported version. Your data was kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Bibliothek hat eine nicht unterstützte Version. Deine Daten sind unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This library uses an unsupported version. Your data was kept."
+          }
+        }
+      }
+    },
+    "This page changed. Reopen it before saving; your draft has not been saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Seite wurde inzwischen geändert. Öffne sie neu, bevor du speicherst. Dein Entwurf ist noch nicht gesichert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This page changed. Reopen it before saving; your draft has not been saved."
+          }
+        }
+      }
+    },
     "TXT": {
       "comment": "Intentional literal: font specimen, proper name, native language name or file-format abbreviation.",
       "shouldTranslate": false
@@ -6300,6 +6940,23 @@
         }
       }
     },
+    "The library changed while transfer was running. Nothing was lost; try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Bibliothek hat sich während der Übertragung geändert. Es ging nichts verloren; versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The library changed while transfer was running. Nothing was lost; try again."
+          }
+        }
+      }
+    },
     "The original library could not be opened. It will remain untouched. Inspect a notebook package to recover into a separate local library.": {
       "localizations": {
         "de": {
@@ -6333,22 +6990,6 @@
         }
       }
     },
-    "The shared file is protected while your device is locked. Already rendered widget previews may remain in system caches, including after locking or turning previews off. Refresh timing is controlled by the system.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die gemeinsame Datei ist bei gesperrtem Gerät geschützt. Bereits dargestellte Widget-Vorschauen können im System-Cache verbleiben, auch nach dem Sperren oder Ausschalten der Vorschau. Den Aktualisierungszeitpunkt bestimmt das System."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The shared file is protected while your device is locked. Already rendered widget previews may remain in system caches, including after locking or turning previews off. Refresh timing is controlled by the system."
-          }
-        }
-      }
-    },
     "The text is too tall for this ruling. Choose a smaller size; your draft was kept.": {
       "extractionState": "stale",
       "localizations": {
@@ -6362,22 +7003,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "The text is too tall for this ruling. Choose a smaller size; your draft was kept."
-          }
-        }
-      }
-    },
-    "The widget could not refresh. Your notebook changes are saved.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Widget konnte nicht aktualisiert werden. Deine Notizbuchänderungen sind gespeichert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The widget could not refresh. Your notebook changes are saved."
           }
         }
       }
@@ -6511,23 +7136,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "This notebook link is invalid."
-          }
-        }
-      }
-    },
-    "This page exceeds the export limit of 40 million decoded image pixels. Export a notebook package to preserve all originals.": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Seite überschreitet die Exportgrenze von 40 Millionen dekodierten Bildpixeln. Exportiere ein Notizbuchpaket, um alle Originale zu erhalten."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This page exceeds the export limit of 40 million decoded image pixels. Export a notebook package to preserve all originals."
           }
         }
       }
@@ -6710,6 +7318,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Transfer disabled; data retained"
+          }
+        }
+      }
+    },
+    "Transfer is off. Resume it to decide.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Übertragung ist aus. Setze sie fort, um zu entscheiden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transfer is off. Resume it to decide."
           }
         }
       }
@@ -6978,6 +7603,134 @@
         }
       }
     },
+    "Fill in appointments": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termine eintragen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill in appointments"
+          }
+        }
+      }
+    },
+    "Fill in due reminders": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fällige Erinnerungen eintragen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill in due reminders"
+          }
+        }
+      }
+    },
+    "MeetingBook may not read your calendar. You can allow it in Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook darf deinen Kalender nicht lesen. Du kannst das in den Einstellungen erlauben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook may not read your calendar. You can allow it in Settings."
+          }
+        }
+      }
+    },
+    "MeetingBook may not read your reminders. You can allow it in Settings.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook darf deine Erinnerungen nicht lesen. Du kannst das in den Einstellungen erlauben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook may not read your reminders. You can allow it in Settings."
+          }
+        }
+      }
+    },
+    "Your appointments are filled in when you use the template. Later changes in the calendar do not change the pages.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Termine werden beim Einfügen eingetragen. Spätere Änderungen im Kalender ändern die Seiten nicht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your appointments are filled in when you use the template. Later changes in the calendar do not change the pages."
+          }
+        }
+      }
+    },
+    "Your appointments and reminders are filled in when you use the template. Later changes do not change the pages.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Termine und Erinnerungen werden beim Einfügen eingetragen. Spätere Änderungen ändern die Seiten nicht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your appointments and reminders are filled in when you use the template. Later changes do not change the pages."
+          }
+        }
+      }
+    },
+    "Too many pages. Choose a shorter period.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele Seiten. Wähle einen kürzeren Zeitraum."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many pages. Choose a shorter period."
+          }
+        }
+      }
+    },
+    "More appointments": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Termine"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More appointments"
+          }
+        }
+      }
+    },
     "Vacation periods": {
       "extractionState": "stale",
       "localizations": {
@@ -7161,23 +7914,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Week starts on Monday"
-          }
-        }
-      }
-    },
-    "Widget privacy": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Widget-Datenschutz"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Widget privacy"
           }
         }
       }
@@ -8156,6 +8892,91 @@
         }
       }
     },
+    "Title background": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titelhintergrund"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title background"
+          }
+        }
+      }
+    },
+    "Bold": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fett"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bold"
+          }
+        }
+      }
+    },
+    "Italic": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kursiv"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Italic"
+          }
+        }
+      }
+    },
+    "System font": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemschrift"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System font"
+          }
+        }
+      }
+    },
+    "Notebook font": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schrift des Notizbuchs"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notebook font"
+          }
+        }
+      }
+    },
     "Preparing photo": {
       "extractionState": "manual",
       "localizations": {
@@ -8284,6 +9105,3913 @@
           "stringUnit": {
             "state": "translated",
             "value": "More"
+          }
+        }
+      }
+    },
+    "Image file damaged": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilddatei beschädigt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image file damaged"
+          }
+        }
+      }
+    },
+    "Damaged stored files: %lld. Pictures or drawings in them are missing; your notes stay readable. No backup can be made while pages or their history refer to them. Merging a backup that contains these files repairs them.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschädigte gespeicherte Dateien: %lld. Bilder oder Zeichnungen darin fehlen, deine Notizen bleiben lesbar. Solange Seiten oder ihr Verlauf darauf verweisen, lässt sich keine Sicherung anlegen. Eine Sicherung zusammenzuführen, die diese Dateien enthält, repariert sie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damaged stored files: %lld. Pictures or drawings in them are missing; your notes stay readable. No backup can be made while pages or their history refer to them. Merging a backup that contains these files repairs them."
+          }
+        }
+      }
+    },
+    "The drawing on this page could not be read; its file is damaged. Merging a backup that contains it brings it back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Zeichnung dieser Seite ließ sich nicht lesen, ihre Datei ist beschädigt. Eine Sicherung zusammenzuführen, die sie enthält, bringt sie zurück."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drawing on this page could not be read; its file is damaged. Merging a backup that contains it brings it back."
+          }
+        }
+      }
+    },
+    "If it is a large backup of your own, turn on “Allow large MeetingBook backups” and inspect it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn es eine große eigene Sicherung ist, schalte „Große MeetingBook-Sicherungen zulassen“ ein und prüfe sie erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If it is a large backup of your own, turn on “Allow large MeetingBook backups” and inspect it again."
+          }
+        }
+      }
+    },
+    "The personal font “%@” could not be loaded and is left out. Publish it again in Font Studio.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die eigene Schrift „%@“ ließ sich nicht laden und fehlt in der Auswahl. Veröffentliche sie im Schriftstudio erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The personal font “%@” could not be loaded and is left out. Publish it again in Font Studio."
+          }
+        }
+      }
+    },
+    "Delete this safety backup?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Sicherheitssicherung löschen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this safety backup?"
+          }
+        }
+      }
+    },
+    "The copy from %@ is removed from this device and cannot be brought back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopie vom %@ wird von diesem Gerät entfernt und lässt sich nicht zurückholen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copy from %@ is removed from this device and cannot be brought back."
+          }
+        }
+      }
+    },
+    "A package also holds earlier states of pages, including the notes of a library that was replaced. Do not pass it on if those should stay private.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Paket enthält auch frühere Stände von Seiten, auch die Notizen einer ersetzten Bibliothek. Gib es nicht weiter, wenn die privat bleiben sollen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A package also holds earlier states of pages, including the notes of a library that was replaced. Do not pass it on if those should stay private."
+          }
+        }
+      }
+    },
+    "Dotted paper": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepunktetes Papier"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dotted paper"
+          }
+        }
+      }
+    },
+    "Grid paper": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kariertes Papier"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grid paper"
+          }
+        }
+      }
+    },
+    "Lined paper": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liniertes Papier"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lined paper"
+          }
+        }
+      }
+    },
+    "New book": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neues Buch"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New book"
+          }
+        }
+      }
+    },
+    "Book %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buch %lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Book %lld"
+          }
+        }
+      }
+    },
+    "Next book": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächstes Buch"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next book"
+          }
+        }
+      }
+    },
+    "Previous book": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriges Buch"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previous book"
+          }
+        }
+      }
+    },
+    "Remove book": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buch entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove book"
+          }
+        }
+      }
+    },
+    "Remove “%@”?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ entfernen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@”?"
+          }
+        }
+      }
+    },
+    "The book and everything in it will be removed from this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Buch wird mit allem, was darin steht, von diesem Gerät entfernt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The book and everything in it will be removed from this device."
+          }
+        }
+      }
+    },
+    "Only the first book can use iCloud transfer, so the notes of different books never mix in iCloud.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur das erste Buch kann die iCloud-Übertragung nutzen, damit sich die Notizen verschiedener Bücher in iCloud nie vermischen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the first book can use iCloud transfer, so the notes of different books never mix in iCloud."
+          }
+        }
+      }
+    },
+    "The list of books could not be read. Nothing was changed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Liste der Bücher konnte nicht gelesen werden. Es wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list of books could not be read. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Merging and replacing change only the book “%@”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusammenführen und Ersetzen ändern nur das Buch „%@“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merging and replacing change only the book “%@”."
+          }
+        }
+      }
+    },
+    "Finish the word you are typing, then switch books.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreib das Wort erst zu Ende, dann kannst du das Buch wechseln."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish the word you are typing, then switch books."
+          }
+        }
+      }
+    },
+    "This page is not in this book. It may be in another book on your shelf.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Seite steht nicht in diesem Buch. Vielleicht findest du sie in einem anderen Buch."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This page is not in this book. It may be in another book on your shelf."
+          }
+        }
+      }
+    },
+    "Finish or close what is open in this book, then switch books.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließ erst ab, was in diesem Buch noch offen ist oder läuft, dann kannst du das Buch wechseln."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish or close what is open in this book, then switch books."
+          }
+        }
+      }
+    },
+    "Export the earlier library drafts in Export and recovery, then restart the app to switch books.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exportier die früheren Bibliotheksentwürfe unter „Export und Wiederherstellung“ und starte die App dann neu, um das Buch zu wechseln."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export the earlier library drafts in Export and recovery, then restart the app to switch books."
+          }
+        }
+      }
+    },
+    "Add board": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tafel hinzufügen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add board"
+          }
+        }
+      }
+    },
+    "Open board": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tafel öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open board"
+          }
+        }
+      }
+    },
+    "Board": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tafel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Board"
+          }
+        }
+      }
+    },
+    "Board not saved": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tafel nicht gesichert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Board not saved"
+          }
+        }
+      }
+    },
+    "Keep editing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter bearbeiten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep editing"
+          }
+        }
+      }
+    },
+    "Close and keep draft": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen, Entwurf behalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close and keep draft"
+          }
+        }
+      }
+    },
+    "This board needs a newer version of MeetingBook.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Tafel braucht eine neuere Version von MeetingBook."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This board needs a newer version of MeetingBook."
+          }
+        }
+      }
+    },
+    "This board could not be read. Its picture stays on the page as it is.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Tafel ließ sich nicht lesen. Ihr Bild bleibt, wie es ist, auf der Seite."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This board could not be read. Its picture stays on the page as it is."
+          }
+        }
+      }
+    },
+    "Unsaved changes on this board were restored.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gesicherte Änderungen an dieser Tafel sind wieder da."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsaved changes on this board were restored."
+          }
+        }
+      }
+    },
+    "A board with unsaved changes was put back on the page.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Tafel mit nicht gesicherten Änderungen liegt wieder auf der Seite."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A board with unsaved changes was put back on the page."
+          }
+        }
+      }
+    },
+    "Board changed meanwhile": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tafel inzwischen geändert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Board changed meanwhile"
+          }
+        }
+      }
+    },
+    "You left a draft of this board, and the board has changed since. Keep both versions puts the draft beside it as a board of its own.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du hast einen Entwurf dieser Tafel behalten, und die Tafel hat sich seitdem geändert. „Beide Fassungen behalten“ legt den Entwurf als eigene Tafel daneben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You left a draft of this board, and the board has changed since. Keep both versions puts the draft beside it as a board of its own."
+          }
+        }
+      }
+    },
+    "The draft could not be put on the page. It stays and is offered again when the board opens.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Entwurf ließ sich nicht auf die Seite legen. Er bleibt und kommt wieder, wenn du die Tafel öffnest."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The draft could not be put on the page. It stays and is offered again when the board opens."
+          }
+        }
+      }
+    },
+    "The board is too large to save. Remove pictures or files, then close it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Tafel ist zu groß zum Sichern. Entferne Bilder oder Dateien und schließ sie dann noch einmal."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The board is too large to save. Remove pictures or files, then close it again."
+          }
+        }
+      }
+    },
+    "The board could not be saved. It stays open so nothing is lost.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Tafel ließ sich nicht sichern. Sie bleibt offen, damit nichts verloren geht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The board could not be saved. It stays open so nothing is lost."
+          }
+        }
+      }
+    },
+    "Shows all pages to go to another one": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt alle Seiten, damit du zu einer anderen springen kannst"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows all pages to go to another one"
+          }
+        }
+      }
+    },
+    "Page number": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seitenzahl"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page number"
+          }
+        }
+      }
+    },
+    "Go to page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zur Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to page"
+          }
+        }
+      }
+    },
+    "This book has pages 1 to %lld.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Buch hat die Seiten 1 bis %lld."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This book has pages 1 to %lld."
+          }
+        }
+      }
+    },
+    "Add date": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datum hinzufügen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add date"
+          }
+        }
+      }
+    },
+    "Remove date": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datum entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove date"
+          }
+        }
+      }
+    },
+    "Wider": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Breiter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wider"
+          }
+        }
+      }
+    },
+    "Narrower": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schmaler"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narrower"
+          }
+        }
+      }
+    },
+    "Calendar": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalender"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar"
+          }
+        }
+      }
+    },
+    "Reminders": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erinnerungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders"
+          }
+        }
+      }
+    },
+    "Contacts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contacts"
+          }
+        }
+      }
+    },
+    "Title, place, notes and people": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel, Ort, Notizen und Teilnehmende"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title, place, notes and people"
+          }
+        }
+      }
+    },
+    "Title, notes and list": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel, Notizen und Liste"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title, notes and list"
+          }
+        }
+      }
+    },
+    "Name, company, role, phone, email and address": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, Firma, Funktion, Telefon, E-Mail und Adresse"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, company, role, phone, email and address"
+          }
+        }
+      }
+    },
+    "Any time": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jederzeit"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any time"
+          }
+        }
+      }
+    },
+    "Today": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heute"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        }
+      }
+    },
+    "Tomorrow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Morgen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomorrow"
+          }
+        }
+      }
+    },
+    "Next 7 days": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste 7 Tage"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next 7 days"
+          }
+        }
+      }
+    },
+    "Next 4 weeks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächste 4 Wochen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next 4 weeks"
+          }
+        }
+      }
+    },
+    "Last 7 days": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte 7 Tage"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 7 days"
+          }
+        }
+      }
+    },
+    "%@: only the first 500 results. Add a word to narrow it down.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: nur die ersten 500 Treffer. Mit einem weiteren Wort werden es weniger."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: only the first 500 results. Add a word to narrow it down."
+          }
+        }
+      }
+    },
+    "%@: only the newest %lld photos and videos were searched.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: Durchsucht wurden nur die neuesten %lld Fotos und Videos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: only the newest %lld photos and videos were searched."
+          }
+        }
+      }
+    },
+    "%@ could not be read. Try again in a moment.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ließ sich nicht lesen. Versuch es gleich noch einmal."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ could not be read. Try again in a moment."
+          }
+        }
+      }
+    },
+    "Type a place, for example “Weather Stuttgart”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib einen Ort ein, zum Beispiel „Wetter Stuttgart“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a place, for example “Weather Stuttgart”."
+          }
+        }
+      }
+    },
+    "Type a place, for example “Stuttgart”.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib einen Ort ein, zum Beispiel „Stuttgart“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a place, for example “Stuttgart”."
+          }
+        }
+      }
+    },
+    "%@: no data for %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: Für %@ gibt es keine Daten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: no data for %@."
+          }
+        }
+      }
+    },
+    "%@: tap “Search” to ask for the days of this period.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: Tippe auf „Suchen“, um die Tage dieses Zeitraums abzufragen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: tap “Search” to ask for the days of this period."
+          }
+        }
+      }
+    },
+    "%@: only the %lld days of this period nearest to today were asked.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: Von diesem Zeitraum wurden nur die %lld Tage abgefragt, die heute am nächsten liegen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: only the %lld days of this period nearest to today were asked."
+          }
+        }
+      }
+    },
+    "%@: only the %lld days of this period nearest to today were asked. No data for %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: Von diesem Zeitraum wurden nur die %lld Tage abgefragt, die heute am nächsten liegen. Für %@ gibt es keine Daten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: only the %lld days of this period nearest to today were asked. No data for %@."
+          }
+        }
+      }
+    },
+    "%@ · %@ to %@ · Precipitation %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ bis %@ · Niederschlag %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · %@ to %@ · Precipitation %@"
+          }
+        }
+      }
+    },
+    "Other data sources": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Datenquellen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other data sources"
+          }
+        }
+      }
+    },
+    "All day": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganztägig"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All day"
+          }
+        }
+      }
+    },
+    "until %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bis %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "until %@"
+          }
+        }
+      }
+    },
+    "Untitled": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Titel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untitled"
+          }
+        }
+      }
+    },
+    "canceled": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "abgesagt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "canceled"
+          }
+        }
+      }
+    },
+    "overdue": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "überfällig"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "overdue"
+          }
+        }
+      }
+    },
+    "With: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With: %@"
+          }
+        }
+      }
+    },
+    "No date": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Datum"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No date"
+          }
+        }
+      }
+    },
+    "No name": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne Namen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No name"
+          }
+        }
+      }
+    },
+    "Phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phone"
+          }
+        }
+      }
+    },
+    "Email": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E-Mail"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Email"
+          }
+        }
+      }
+    },
+    "Address": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adresse"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address"
+          }
+        }
+      }
+    },
+    "Insert from sources": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Quellen einfügen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert from sources"
+          }
+        }
+      }
+    },
+    "Sources": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quellen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sources"
+          }
+        }
+      }
+    },
+    "Insert (%lld)": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einfügen (%lld)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert (%lld)"
+          }
+        }
+      }
+    },
+    "When": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wann"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When"
+          }
+        }
+      }
+    },
+    "%@: not allowed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: nicht erlaubt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: not allowed"
+          }
+        }
+      }
+    },
+    "%@: not asked yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: noch nicht gefragt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: not asked yet"
+          }
+        }
+      }
+    },
+    "Photos and videos": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos und Videos"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos and videos"
+          }
+        }
+      }
+    },
+    "Photos": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photos"
+          }
+        }
+      }
+    },
+    "Album, caption, keywords, file name, kind and date": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album, Bildunterschrift, Schlagwörter, Dateiname, Art und Datum"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album, caption, keywords, file name, kind and date"
+          }
+        }
+      }
+    },
+    "Album, kind and date": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album, Art und Datum"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album, kind and date"
+          }
+        }
+      }
+    },
+    "Photo": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Photo"
+          }
+        }
+      }
+    },
+    "Video": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video"
+          }
+        }
+      }
+    },
+    "Screenshot": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildschirmfoto"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot"
+          }
+        }
+      }
+    },
+    "Live Photo": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Photo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live Photo"
+          }
+        }
+      }
+    },
+    "Choose in Photos": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Fotos auswählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose in Photos"
+          }
+        }
+      }
+    },
+    "Search Photos for “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Fotos nach „%@“ suchen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Photos for “%@”"
+          }
+        }
+      }
+    },
+    "%lld pictures are chosen. One insert takes no more.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Bilder sind gewählt. Mehr nimmt ein Einfügen nicht auf."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld pictures are chosen. One insert takes no more."
+          }
+        }
+      }
+    },
+    "The photo could not be loaded. If it is in iCloud, check the connection and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Foto ließ sich nicht laden. Liegt es in iCloud, prüf die Verbindung und versuch es noch einmal."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The photo could not be loaded. If it is in iCloud, check the connection and try again."
+          }
+        }
+      }
+    },
+    "Loading from iCloud": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lädt aus iCloud"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading from iCloud"
+          }
+        }
+      }
+    },
+    "Pictures that could not be loaded and are not on the page: %lld. If they are kept in iCloud, check the connection and try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilder, die sich nicht laden ließen und nicht auf der Seite stehen: %lld. Liegen sie in iCloud, prüfe die Verbindung und versuch es noch einmal."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pictures that could not be loaded and are not on the page: %lld. If they are kept in iCloud, check the connection and try again."
+          }
+        }
+      }
+    },
+    "%lld selected": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ausgewählt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selected"
+          }
+        }
+      }
+    },
+    "Clear selection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl aufheben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear selection"
+          }
+        }
+      }
+    },
+    "Appointments": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termine"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appointments"
+          }
+        }
+      }
+    },
+    "Search your calendar, reminders, contacts and photos": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalender, Erinnerungen, Kontakte und Fotos durchsuchen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search your calendar, reminders, contacts and photos"
+          }
+        }
+      }
+    },
+    "Not asked yet: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gefragt: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not asked yet: %@"
+          }
+        }
+      }
+    },
+    "Allow access": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugriff erlauben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow access"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "One by one": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einzeln"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One by one"
+          }
+        }
+      }
+    },
+    "Not allowed: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht erlaubt: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not allowed: %@"
+          }
+        }
+      }
+    },
+    "Open Settings": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungen öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        }
+      }
+    },
+    "Only the contacts you shared with MeetingBook are searched.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchsucht werden nur die Kontakte, die du für MeetingBook freigegeben hast."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the contacts you shared with MeetingBook are searched."
+          }
+        }
+      }
+    },
+    "Only the photos you shared with MeetingBook are searched. You choose them in Settings under Apps > MeetingBook > Photos.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchsucht werden nur die Fotos, die du für MeetingBook freigegeben hast. Welche das sind, legst du in den Einstellungen unter Apps > MeetingBook > Fotos fest."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the photos you shared with MeetingBook are searched. You choose them in Settings under Apps > MeetingBook > Photos."
+          }
+        }
+      }
+    },
+    "No results for “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Treffer für „%@“"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results for “%@”"
+          }
+        }
+      }
+    },
+    "Nothing planned in this period": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Zeitraum steht nichts an"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing planned in this period"
+          }
+        }
+      }
+    },
+    "Request access for all": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für alle anfragen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request access for all"
+          }
+        }
+      }
+    },
+    "Request access": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugriff anfragen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request access"
+          }
+        }
+      }
+    },
+    "Allowed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaubt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed"
+          }
+        }
+      }
+    },
+    "Not asked yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nicht gefragt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not asked yet"
+          }
+        }
+      }
+    },
+    "Selected contacts only": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ausgewählte Kontakte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected contacts only"
+          }
+        }
+      }
+    },
+    "Selected photos only": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ausgewählte Fotos"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selected photos only"
+          }
+        }
+      }
+    },
+    "Not allowed. You can allow it in Settings under Apps > MeetingBook.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht erlaubt. Du kannst es in den Einstellungen unter Apps > MeetingBook erlauben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not allowed. You can allow it in Settings under Apps > MeetingBook."
+          }
+        }
+      }
+    },
+    "Blocked by Screen Time or device management.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durch Bildschirmzeit oder Geräteverwaltung gesperrt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked by Screen Time or device management."
+          }
+        }
+      }
+    },
+    "Choose contacts": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontakte auswählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose contacts"
+          }
+        }
+      }
+    },
+    "Without access to your library, the Photos row at the end of a search’s results still opens the system photo picker. MeetingBook then gets only the photos and videos you pick.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auch ohne Zugriff auf deine Mediathek öffnet die Fotozeile am Ende der Treffer einer Suche die Fotoauswahl des Systems. MeetingBook bekommt dann nur die Fotos und Videos, die du auswählst."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Without access to your library, the Photos row at the end of a search’s results still opens the system photo picker. MeetingBook then gets only the photos and videos you pick."
+          }
+        }
+      }
+    },
+    "Due %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fällig %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due %@"
+          }
+        }
+      }
+    },
+    "Overdue since %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Überfällig seit %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overdue since %@"
+          }
+        }
+      }
+    },
+    "Insert": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einfügen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert"
+          }
+        }
+      }
+    },
+    "Edit page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seite bearbeiten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit page"
+          }
+        }
+      }
+    },
+    "Options": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optionen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Options"
+          }
+        }
+      }
+    },
+    "Last 4 weeks": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte 4 Wochen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 4 weeks"
+          }
+        }
+      }
+    },
+    "Last 3 months": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letzte 3 Monate"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 3 months"
+          }
+        }
+      }
+    },
+    "Content": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inhalt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content"
+          }
+        }
+      }
+    },
+    "Belonging": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zugehörigkeit"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belonging"
+          }
+        }
+      }
+    },
+    "What": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What"
+          }
+        }
+      }
+    },
+    "Any": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beliebig"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any"
+          }
+        }
+      }
+    },
+    "Where": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wo"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Where"
+          }
+        }
+      }
+    },
+    "Search term in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suchbegriff in"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search term in"
+          }
+        }
+      }
+    },
+    "Choose at least one": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähl mindestens eins aus"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose at least one"
+          }
+        }
+      }
+    },
+    "What are you looking for?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was suchst du?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What are you looking for?"
+          }
+        }
+      }
+    },
+    "What would you like to find?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was möchtest du finden?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What would you like to find?"
+          }
+        }
+      }
+    },
+    "Type a search term and tap Search. Only the sources you allowed are searched.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib einen Suchbegriff ein und tipp auf „Suchen“. Durchsucht wird nur, was du freigegeben hast."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type a search term and tap Search. Only the sources you allowed are searched."
+          }
+        }
+      }
+    },
+    "%lld results": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Treffer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld results"
+          }
+        }
+      }
+    },
+    "%lld results · %lld selected": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Treffer · %lld ausgewählt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld results · %lld selected"
+          }
+        }
+      }
+    },
+    "Select “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ auswählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select “%@”"
+          }
+        }
+      }
+    },
+    "Remove from selection": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus der Auswahl nehmen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove from selection"
+          }
+        }
+      }
+    },
+    "Result": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fundstelle"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Result"
+          }
+        }
+      }
+    },
+    "Places": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Places"
+          }
+        }
+      }
+    },
+    "Name, address, phone and website from Apple Maps": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, Adresse, Telefon und Website aus Apple Karten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name, address, phone and website from Apple Maps"
+          }
+        }
+      }
+    },
+    "Website": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Website"
+          }
+        }
+      }
+    },
+    "Apple Maps": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Karten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Maps"
+          }
+        }
+      }
+    },
+    "Wikipedia": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wikipedia"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wikipedia"
+          }
+        }
+      }
+    },
+    "Title, description and intro of articles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titel, Beschreibung und Einleitung von Artikeln"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Title, description and intro of articles"
+          }
+        }
+      }
+    },
+    "Wikipedia articles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wikipedia-Artikel"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wikipedia articles"
+          }
+        }
+      }
+    },
+    "Source: Wikipedia, “%@”, CC BY-SA 4.0, %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quelle: Wikipedia, „%@“, CC BY-SA 4.0, %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source: Wikipedia, “%@”, CC BY-SA 4.0, %@"
+          }
+        }
+      }
+    },
+    "Writing Tools": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schreibwerkzeuge"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing Tools"
+          }
+        }
+      }
+    },
+    "Reset": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurücksetzen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset"
+          }
+        }
+      }
+    },
+    "With “Summarize articles” on, a summary from Private Cloud Compute goes on the page in place of this text. Change the text here and it goes on the page as it stands.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist „Artikel zusammenfassen“ eingeschaltet, kommt statt dieses Textes eine Zusammenfassung von Private Cloud Compute auf die Seite. Änderst du den Text hier, kommt er so auf die Seite, wie er dasteht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With “Summarize articles” on, a summary from Private Cloud Compute goes on the page in place of this text. Change the text here and it goes on the page as it stands."
+          }
+        }
+      }
+    },
+    "What stands here goes on the page. Writing Tools get the whole opening section; choose “Summary” there. A changed text says “edited” in its source line.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was hier steht, kommt auf die Seite. Die Schreibwerkzeuge bekommen die ganze Einleitung; wähle dort „Zusammenfassung“. Geänderter Text trägt in der Quellenzeile den Vermerk „bearbeitet“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What stands here goes on the page. Writing Tools get the whole opening section; choose “Summary” there. A changed text says “edited” in its source line."
+          }
+        }
+      }
+    },
+    "What stands here goes on the page. A changed text says “edited” in its source line.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was hier steht, kommt auf die Seite. Geänderter Text trägt in der Quellenzeile den Vermerk „bearbeitet“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What stands here goes on the page. A changed text says “edited” in its source line."
+          }
+        }
+      }
+    },
+    "Shorten the Wikipedia text first?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wikipedia-Text erst kürzen?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shorten the Wikipedia text first?"
+          }
+        }
+      }
+    },
+    "Writing Tools can summarize an article before it goes on the page. Choose “Summary” there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Schreibwerkzeuge fassen einen Artikel zusammen, bevor er auf die Seite kommt. Wähle dort „Zusammenfassung“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing Tools can summarize an article before it goes on the page. Choose “Summary” there."
+          }
+        }
+      }
+    },
+    "Shorten with Writing Tools": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Schreibwerkzeugen kürzen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shorten with Writing Tools"
+          }
+        }
+      }
+    },
+    "Insert as it is": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverändert einfügen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert as it is"
+          }
+        }
+      }
+    },
+    "Text changed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text geändert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text changed"
+          }
+        }
+      }
+    },
+    "The whole opening section stands here for Writing Tools. As long as it is unchanged, the first paragraph goes on the page.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier steht die ganze Einleitung für die Schreibwerkzeuge. Solange sie unverändert ist, kommt der erste Absatz auf die Seite."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The whole opening section stands here for Writing Tools. As long as it is unchanged, the first paragraph goes on the page."
+          }
+        }
+      }
+    },
+    "Private Cloud Compute is not available on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute steht auf diesem Gerät nicht bereit."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute is not available on this device."
+          }
+        }
+      }
+    },
+    "Private Cloud Compute does not summarize the language of this article.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute fasst die Sprache dieses Artikels nicht zusammen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute does not summarize the language of this article."
+          }
+        }
+      }
+    },
+    "The daily limit of Private Cloud Compute is reached. It is free again %@.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Tageslimit von Private Cloud Compute ist erreicht. Ab %@ geht es wieder."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The daily limit of Private Cloud Compute is reached. It is free again %@."
+          }
+        }
+      }
+    },
+    "The daily limit of Private Cloud Compute is reached.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Tageslimit von Private Cloud Compute ist erreicht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The daily limit of Private Cloud Compute is reached."
+          }
+        }
+      }
+    },
+    "Private Cloud Compute could not be reached. Check the connection.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute war nicht erreichbar. Prüf die Verbindung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute could not be reached. Check the connection."
+          }
+        }
+      }
+    },
+    "Private Cloud Compute is not available right now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute steht gerade nicht bereit."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute is not available right now."
+          }
+        }
+      }
+    },
+    "Private Cloud Compute gave no summary of this article.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute hat für diesen Artikel keine Zusammenfassung geliefert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Cloud Compute gave no summary of this article."
+          }
+        }
+      }
+    },
+    "The article was not summarized": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Artikel wurde nicht zusammengefasst"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The article was not summarized"
+          }
+        }
+      }
+    },
+    "No summary came back for “%@”. %@ Articles summarized before it keep their summary, also if you cancel. “Insert as it is” puts them on the page summarized, the others as they are.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für „%@“ kam keine Zusammenfassung zurück. %@ Schon zusammengefasste Artikel behalten ihre Zusammenfassung, auch wenn du abbrichst. „Unverändert einfügen“ bringt sie zusammengefasst auf die Seite, die anderen so, wie sie sind."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No summary came back for “%@”. %@ Articles summarized before it keep their summary, also if you cancel. “Insert as it is” puts them on the page summarized, the others as they are."
+          }
+        }
+      }
+    },
+    "Summarizing through Private Cloud Compute": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zusammenfassung über Private Cloud Compute läuft …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarizing through Private Cloud Compute"
+          }
+        }
+      }
+    },
+    "Summarize articles": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artikel zusammenfassen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summarize articles"
+          }
+        }
+      }
+    },
+    "Through Apple’s Private Cloud Compute, when you insert a Wikipedia article": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über Private Cloud Compute von Apple, wenn du einen Wikipedia-Artikel einfügst"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Through Apple’s Private Cloud Compute, when you insert a Wikipedia article"
+          }
+        }
+      }
+    },
+    "With “Summarize articles” on, the opening section of a Wikipedia article you insert goes to Apple’s Private Cloud Compute, and nothing else.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist „Artikel zusammenfassen“ eingeschaltet, geht die Einleitung eines Wikipedia-Artikels, den du einfügst, an Private Cloud Compute von Apple, sonst nichts."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With “Summarize articles” on, the opening section of a Wikipedia article you insert goes to Apple’s Private Cloud Compute, and nothing else."
+          }
+        }
+      }
+    },
+    "When this is on, inserting a Wikipedia article first sends the opening section of that article to Private Cloud Compute, Apple’s servers for its own language model. The summary goes on the page in place of the first paragraph, and the source line says “edited”. Only that text is sent: nothing about you, nothing from your notebooks or your other sources. Nothing goes to us. An article you changed in its preview is not sent. Apple sets a daily limit. When it is reached, or when no summary comes back, the app says so and you can insert the article as it is. The model on this device is never used. Turning it on sends nothing by itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist das eingeschaltet, schickt MeetingBook beim Einfügen eines Wikipedia-Artikels zuerst dessen Einleitung an Private Cloud Compute, die Server von Apple für sein eigenes Sprachmodell. Die Zusammenfassung kommt statt des ersten Absatzes auf die Seite, und in der Quellenzeile steht „bearbeitet“. Hinaus geht nur dieser Text: nichts über dich, nichts aus deinen Notizbüchern oder anderen Quellen. An uns geht nichts. Einen Artikel, den du in der Vorschau geändert hast, schickt die App nicht. Apple setzt ein Tageslimit. Ist es erreicht oder kommt keine Zusammenfassung zurück, sagt die App das, und du kannst den Artikel unverändert einfügen. Das Modell auf diesem Gerät wird nie benutzt. Einschalten allein sendet nichts."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When this is on, inserting a Wikipedia article first sends the opening section of that article to Private Cloud Compute, Apple’s servers for its own language model. The summary goes on the page in place of the first paragraph, and the source line says “edited”. Only that text is sent: nothing about you, nothing from your notebooks or your other sources. Nothing goes to us. An article you changed in its preview is not sent. Apple sets a daily limit. When it is reached, or when no summary comes back, the app says so and you can insert the article as it is. The model on this device is never used. Turning it on sends nothing by itself."
+          }
+        }
+      }
+    },
+    "Source: Wikipedia, “%@”, edited, CC BY-SA 4.0, %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quelle: Wikipedia, „%@“, bearbeitet, CC BY-SA 4.0, %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source: Wikipedia, “%@”, edited, CC BY-SA 4.0, %@"
+          }
+        }
+      }
+    },
+    "Weather %@, %@: %@, %@ to %@, chance of precipitation %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wetter %@, %@: %@, %@ bis %@, Niederschlagswahrscheinlichkeit %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather %@, %@: %@, %@ to %@, chance of precipitation %@"
+          }
+        }
+      }
+    },
+    "Source: %@, %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quelle: %@, %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source: %@, %@"
+          }
+        }
+      }
+    },
+    "When Wikipedia is on, each tap on “Search” sends your search text to Wikipedia, which the Wikimedia Foundation runs in the USA. With a period chosen under When, nothing is sent. Under Where you can leave Wikipedia out of a search. The Wikimedia Foundation sees your IP address and the name, version and App Store address of the app. MeetingBook sends nothing about you and nothing from your notebooks or your other sources. If you insert an article, its title, its first paragraph or what you made of that text in the preview, and a line with the source, the license CC BY-SA 4.0 and the address become text on the page. Turning it on sends nothing by itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist Wikipedia eingeschaltet, geht bei jedem Tippen auf „Suchen“ dein Suchtext an Wikipedia, betrieben von der Wikimedia Foundation in den USA. Ist unter „Wann“ ein Zeitraum gewählt, geht nichts hinaus. Unter „Wo“ nimmst du Wikipedia aus einer Suche heraus. Die Wikimedia Foundation sieht dabei deine IP-Adresse sowie Name, Version und App-Store-Adresse der App. Über dich, aus deinen Notizbüchern oder aus anderen Quellen sendet MeetingBook nichts. Fügst du einen Artikel ein, stehen sein Titel, sein erster Absatz oder das, was du in der Vorschau daraus gemacht hast, und eine Zeile mit Quelle, Lizenz CC BY-SA 4.0 und Adresse als Text auf der Seite. Einschalten allein sendet nichts."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When Wikipedia is on, each tap on “Search” sends your search text to Wikipedia, which the Wikimedia Foundation runs in the USA. With a period chosen under When, nothing is sent. Under Where you can leave Wikipedia out of a search. The Wikimedia Foundation sees your IP address and the name, version and App Store address of the app. MeetingBook sends nothing about you and nothing from your notebooks or your other sources. If you insert an article, its title, its first paragraph or what you made of that text in the preview, and a line with the source, the license CC BY-SA 4.0 and the address become text on the page. Turning it on sends nothing by itself."
+          }
+        }
+      }
+    },
+    "Weather": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wetter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weather"
+          }
+        }
+      }
+    },
+    "Conditions, temperatures and chance of precipitation per day, from Apple Weather": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wetterlage, Temperaturen und Niederschlagswahrscheinlichkeit je Tag, von Apple Wetter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conditions, temperatures and chance of precipitation per day, from Apple Weather"
+          }
+        }
+      }
+    },
+    "When Weather is on, a search that asks for weather sends the place you typed to Apple Maps, and the coordinates of the place found, with the days asked, to Apple Weather. A search asks for weather when Weather is chosen under What or the search text holds the word “Weather” or “Wetter”. Your location is not read. A period under When does not stop it: it sets the days. Under Where you can leave Weather out of a search. Apple sees your IP address, but nothing from your notebooks or your other sources. If you insert a day, a line with the place, the date, the conditions, the temperatures and the chance of precipitation becomes text on the page, followed by a line that names Apple Weather as the source, with the address of its other data sources. Turning it on sends nothing by itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist Wetter eingeschaltet, sendet eine Suche, die nach Wetter fragt, den Ort, den du eingibst, an Apple Karten und die Koordinaten des gefundenen Ortes mit den gefragten Tagen an Apple Wetter. Nach Wetter fragt eine Suche, wenn unter „Was“ Wetter gewählt ist oder im Suchtext das Wort „Wetter“ oder „Weather“ steht. Dein Standort wird nicht ausgelesen. Ein Zeitraum unter „Wann“ hält das nicht auf, er legt die Tage fest. Unter „Wo“ nimmst du Wetter aus einer Suche heraus. Apple sieht dabei deine IP-Adresse, aber nichts aus deinen Notizbüchern oder anderen Quellen. Fügst du einen Tag ein, steht eine Zeile mit Ort, Datum, Wetterlage, Temperaturen und Niederschlagswahrscheinlichkeit als Text auf der Seite, darunter eine Zeile, die Apple Wetter als Quelle nennt, mit der Adresse der weiteren Datenquellen. Einschalten allein sendet nichts."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When Weather is on, a search that asks for weather sends the place you typed to Apple Maps, and the coordinates of the place found, with the days asked, to Apple Weather. A search asks for weather when Weather is chosen under What or the search text holds the word “Weather” or “Wetter”. Your location is not read. A period under When does not stop it: it sets the days. Under Where you can leave Weather out of a search. Apple sees your IP address, but nothing from your notebooks or your other sources. If you insert a day, a line with the place, the date, the conditions, the temperatures and the chance of precipitation becomes text on the page, followed by a line that names Apple Weather as the source, with the address of its other data sources. Turning it on sends nothing by itself."
+          }
+        }
+      }
+    },
+    "%@: turn it on first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: erst einschalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: turn it on first"
+          }
+        }
+      }
+    },
+    "From the internet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus dem Netz"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From the internet"
+          }
+        }
+      }
+    },
+    "Places and Wikipedia get the search text on every tap on “Search” while they are on. Weather gets a place only when a search asks for weather. Under Where you can leave each of them out of a search.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orte und Wikipedia bekommen bei jedem Tippen auf „Suchen“ den Suchtext, solange sie eingeschaltet sind. Wetter bekommt einen Ort nur, wenn eine Suche nach Wetter fragt. Unter „Wo“ nimmst du jede dieser Quellen aus einer Suche heraus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Places and Wikipedia get the search text on every tap on “Search” while they are on. Weather gets a place only when a search asks for weather. Under Where you can leave each of them out of a search."
+          }
+        }
+      }
+    },
+    "Turn on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einschalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn on"
+          }
+        }
+      }
+    },
+    "When Places is on, each tap on “Search” sends your search text to Apple Maps. Under Where you can leave Places out of a search. Apple sees your IP address, but nothing from your notebooks or your other sources, and MeetingBook sends no location. If you insert a place, its name, address, phone, website and Apple Maps link become text on the page. Turning it on sends nothing by itself.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist Orte eingeschaltet, geht bei jedem Tippen auf „Suchen“ dein Suchtext an Apple Karten. Unter „Wo“ nimmst du Orte aus einer Suche heraus. Apple sieht dabei deine IP-Adresse, aber nichts aus deinen Notizbüchern oder anderen Quellen, und MeetingBook schickt keinen Standort mit. Fügst du einen Ort ein, stehen Name, Adresse, Telefon, Website und der Link zu Apple Karten als Text auf der Seite. Einschalten allein sendet nichts."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When Places is on, each tap on “Search” sends your search text to Apple Maps. Under Where you can leave Places out of a search. Apple sees your IP address, but nothing from your notebooks or your other sources, and MeetingBook sends no location. If you insert a place, its name, address, phone, website and Apple Maps link become text on the page. Turning it on sends nothing by itself."
+          }
+        }
+      }
+    },
+    "MeetingBook reads your calendar, reminders, contacts and photos only on this device, when you search them to insert on a page or fill a planner with your appointments and reminders. If a photo you insert is kept in iCloud, iOS loads it from there first. Places and Wikipedia are off until you turn them on; then each tap on “Search” sends your search text to Apple Maps or Wikipedia. Wikipedia also gets the name and version of the app and its App Store address. Weather is off until you turn it on, too; then a search that asks for weather sends the place you typed to Apple Maps and the coordinates of the place found, with the days asked, to Apple Weather. “Summarize articles” is off until you turn it on, too; then inserting a Wikipedia article you left unchanged in its preview sends its opening section to Apple’s Private Cloud Compute for a summary. Your location is not read. MeetingBook sends nothing about you, and nothing goes to us. What you insert becomes ordinary text or a picture on the page and goes wherever the page goes: into exports, backups and, if you turned it on, iCloud transfer.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook liest Kalender, Erinnerungen, Kontakte und Fotos nur auf diesem Gerät, wenn du sie durchsuchst, um etwas auf eine Seite zu bringen, oder einen Planer mit deinen Terminen und Erinnerungen füllst. Liegt ein Foto, das du einfügst, in iCloud, lädt iOS es zuerst von dort. Orte und Wikipedia sind aus, bis du sie einschaltest. Dann geht bei jedem Tippen auf „Suchen“ dein Suchtext an Apple Karten oder Wikipedia. Wikipedia bekommt dazu Name und Version der App und ihre App-Store-Adresse. Auch Wetter ist aus, bis du es einschaltest. Dann sendet eine Suche, die nach Wetter fragt, den Ort, den du eingibst, an Apple Karten und die Koordinaten des gefundenen Ortes mit den gefragten Tagen an Apple Wetter. Auch „Artikel zusammenfassen“ ist aus, bis du es einschaltest. Dann geht beim Einfügen eines Wikipedia-Artikels, den du in der Vorschau nicht geändert hast, dessen Einleitung zum Zusammenfassen an Private Cloud Compute von Apple. Dein Standort wird nicht ausgelesen. Über dich sendet MeetingBook nichts, und an uns geht nichts. Was du einfügst, ist danach normaler Text oder ein Bild auf der Seite und geht mit, wohin die Seite geht: in Exporte, Sicherungen und, wenn du sie eingeschaltet hast, in die iCloud-Übertragung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook reads your calendar, reminders, contacts and photos only on this device, when you search them to insert on a page or fill a planner with your appointments and reminders. If a photo you insert is kept in iCloud, iOS loads it from there first. Places and Wikipedia are off until you turn them on; then each tap on “Search” sends your search text to Apple Maps or Wikipedia. Wikipedia also gets the name and version of the app and its App Store address. Weather is off until you turn it on, too; then a search that asks for weather sends the place you typed to Apple Maps and the coordinates of the place found, with the days asked, to Apple Weather. “Summarize articles” is off until you turn it on, too; then inserting a Wikipedia article you left unchanged in its preview sends its opening section to Apple’s Private Cloud Compute for a summary. Your location is not read. MeetingBook sends nothing about you, and nothing goes to us. What you insert becomes ordinary text or a picture on the page and goes wherever the page goes: into exports, backups and, if you turned it on, iCloud transfer."
+          }
+        }
+      }
+    },
+    "MeetingBook works without registration. It goes online only for iCloud transfer, for the sources Places, Wikipedia and Weather, and to summarize Wikipedia articles through Apple’s Private Cloud Compute, each only once you turn it on. It does not record audio, read your location, run analytics, or recognize text in drawings. If a photo you insert is kept in iCloud, iOS loads it from there. None of it goes to us.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook funktioniert ohne Registrierung. Online geht die App nur für die iCloud-Übertragung, für die Quellen Orte, Wikipedia und Wetter und für Zusammenfassungen von Wikipedia-Artikeln über Private Cloud Compute von Apple, jeweils erst, wenn du es einschaltest. Sie nimmt keinen Ton auf, liest deinen Standort nicht aus, nutzt keine Nutzungsanalyse und erkennt keinen Text in Zeichnungen. Liegt ein Foto, das du einfügst, in iCloud, lädt iOS es von dort. Nichts davon geht an uns."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MeetingBook works without registration. It goes online only for iCloud transfer, for the sources Places, Wikipedia and Weather, and to summarize Wikipedia articles through Apple’s Private Cloud Compute, each only once you turn it on. It does not record audio, read your location, run analytics, or recognize text in drawings. If a photo you insert is kept in iCloud, iOS loads it from there. None of it goes to us."
+          }
+        }
+      }
+    },
+    "No matches": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Treffer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matches"
+          }
+        }
+      }
+    },
+    "All sources": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Quellen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All sources"
+          }
+        }
+      }
+    },
+    "Arrange": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anordnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrange"
+          }
+        }
+      }
+    },
+    "Group": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gruppieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group"
+          }
+        }
+      }
+    },
+    "By kind": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Art"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By kind"
+          }
+        }
+      }
+    },
+    "By source": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Quelle"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By source"
+          }
+        }
+      }
+    },
+    "By date": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach Datum"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By date"
+          }
+        }
+      }
+    },
+    "No groups": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Gruppen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No groups"
+          }
+        }
+      }
+    },
+    "Sort": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sortieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sort"
+          }
+        }
+      }
+    },
+    "Relevance": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relevanz"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relevance"
+          }
+        }
+      }
+    },
+    "Newest first": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neueste zuerst"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Newest first"
+          }
+        }
+      }
+    },
+    "All results": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Treffer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All results"
+          }
+        }
+      }
+    },
+    "Inserted “%@”": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„%@“ eingefügt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserted “%@”"
+          }
+        }
+      }
+    },
+    "Frame": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rahmen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frame"
+          }
+        }
+      }
+    },
+    "No frame": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Rahmen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No frame"
+          }
+        }
+      }
+    },
+    "Tinte": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tinte"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ink"
+          }
+        }
+      }
+    },
+    "Weiß": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiß"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "White"
+          }
+        }
+      }
+    },
+    "Rot": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rot"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red"
+          }
+        }
+      }
+    },
+    "Orange": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orange"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orange"
+          }
+        }
+      }
+    },
+    "Gelb": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelb"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yellow"
+          }
+        }
+      }
+    },
+    "Grün": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grün"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Green"
+          }
+        }
+      }
+    },
+    "Hellgrün": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hellgrün"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light green"
+          }
+        }
+      }
+    },
+    "Türkis": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Türkis"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turquoise"
+          }
+        }
+      }
+    },
+    "Hellblau": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hellblau"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Light blue"
+          }
+        }
+      }
+    },
+    "Blau": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blau"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blue"
+          }
+        }
+      }
+    },
+    "Violett": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Violett"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purple"
+          }
+        }
+      }
+    },
+    "Rosa": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rosa"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pink"
+          }
+        }
+      }
+    },
+    "Grau": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grau"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gray"
+          }
+        }
+      }
+    },
+    "Solid": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchgezogen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solid"
+          }
+        }
+      }
+    },
+    "Dashed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gestrichelt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dashed"
+          }
+        }
+      }
+    },
+    "Dotted": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gepunktet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dotted"
+          }
+        }
+      }
+    },
+    "Corners": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ecken"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Corners"
+          }
+        }
+      }
+    },
+    "Square": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eckig"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Square"
+          }
+        }
+      }
+    },
+    "Rounded": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgerundet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rounded"
+          }
+        }
+      }
+    },
+    "Shadow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schatten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shadow"
+          }
+        }
+      }
+    },
+    "No shadow": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No shadow"
+          }
+        }
+      }
+    },
+    "Soft": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leicht"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soft"
+          }
+        }
+      }
+    },
+    "Strong": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stark"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strong"
+          }
+        }
+      }
+    },
+    "Opacity": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deckkraft"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacity"
+          }
+        }
+      }
+    },
+    "This picture is too large to format.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Bild ist zu groß zum Formatieren."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This picture is too large to format."
+          }
+        }
+      }
+    },
+    "This page is full": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Seite ist voll"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This page is full"
+          }
+        }
+      }
+    },
+    "From clipboard": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus der Zwischenablage"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "From clipboard"
+          }
+        }
+      }
+    },
+    "The clipboard holds no page and no picture.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In der Zwischenablage liegt keine Seite und kein Bild."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard holds no page and no picture."
+          }
+        }
+      }
+    },
+    "The picture on the clipboard cannot be read or is too large.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Bild in der Zwischenablage lässt sich nicht lesen oder ist zu groß."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The picture on the clipboard cannot be read or is too large."
+          }
+        }
+      }
+    },
+    "Left page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linke Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left page"
+          }
+        }
+      }
+    },
+    "Right page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechte Seite"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Right page"
+          }
+        }
+      }
+    },
+    "As the template has it": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie die Vorlage es vorsieht"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As the template intends"
+          }
+        }
+      }
+    },
+    "The template picks the variants and their order, and the preview shows them.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Vorlage bestimmt Varianten und Reihenfolge, die Vorschau zeigt sie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The template picks the variants and their order, and the preview shows them."
           }
         }
       }

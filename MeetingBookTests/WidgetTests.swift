@@ -14,58 +14,6 @@ final class WidgetRouteTests: XCTestCase {
     }
 }
 
-final class WidgetSnapshotTests:XCTestCase {
-    func testDefaultPrivacyAndBoundedUnicodeAndHostileSchema() throws {
-        let id=UUID(),text=String(repeating:"e\u{301}🧑🏽‍💻",count:150)
-        let neutral=WidgetSnapshot(last:.init(noteID:id,pageID:UUID(),preview:nil))
-        let bytes=try neutral.encoded()
-        XCTAssertFalse(String(decoding:bytes,as:UTF8.self).contains("preview\""))
-        let target=WidgetSnapshot.Target(noteID:id,pageID:UUID(),preview:WidgetSnapshot.boundedPreview(text))
-        XCTAssertEqual(target.preview?.count,120)
-        var snapshot=WidgetSnapshot(previewEnabled:true,last:target)
-        XCTAssertEqual(try WidgetSnapshot.decode(snapshot.encoded()),snapshot)
-        snapshot.previewEnabled=false
-        XCTAssertThrowsError(try snapshot.encoded())
-        snapshot.previewEnabled=true;snapshot.schemaVersion=2
-        XCTAssertThrowsError(try snapshot.encoded())
-        XCTAssertThrowsError(try WidgetSnapshot.decode(Data(repeating:32,count:32769)))
-        XCTAssertThrowsError(try WidgetSnapshot.decode(Data("{}".utf8)))
-    }
-    func testMissingCorruptOversizeReadsAreNeutral() throws {
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
-        XCTAssertNil(WidgetSnapshot.read(from:nil).last)
-        XCTAssertNil(WidgetSnapshot.read(from:dir).last)
-        try Data(repeating:65,count:32769).write(to:dir.appendingPathComponent(WidgetSnapshot.filename))
-        XCTAssertNil(WidgetSnapshot.read(from:dir).last)
-    }
-    func testPublisherRejectsOlderCaptureAndFailureKeepsWholeSnapshot() async throws {
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let publisher=WidgetSnapshotPublisher(directory:dir,reload:{})
-        let first=WidgetSnapshot(last:.init(noteID:UUID(),pageID:UUID(),preview:nil))
-        let second=WidgetSnapshot(last:.init(noteID:UUID(),pageID:UUID(),preview:nil))
-        _ = try await publisher.publish(second,revision:2)
-        _ = try await publisher.publish(first,revision:1)
-        XCTAssertEqual(WidgetSnapshot.read(from:dir),second)
-        var invalid=first;invalid.schemaVersion=99
-        do {_ = try await publisher.publish(invalid,revision:3);XCTFail()} catch {}
-        XCTAssertEqual(WidgetSnapshot.read(from:dir),second)
-        let missing=WidgetSnapshotPublisher(directory:nil,reload:{})
-        do {_ = try await missing.publish(first,revision:1);XCTFail()} catch {}
-    }
-    func testAtomicReaderWriterRaceNeverObservesPartialDocument() async throws {
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let publisher=WidgetSnapshotPublisher(directory:dir,reload:{})
-        let a=WidgetSnapshot(last:.init(noteID:UUID(),pageID:UUID(),preview:nil)),b=WidgetSnapshot(last:.init(noteID:UUID(),pageID:UUID(),preview:nil))
-        _ = try await publisher.publish(a,revision:0)
-        async let reads:Void = Task.detached {
-            for _ in 0..<500 {let value=WidgetSnapshot.read(from:dir);XCTAssertTrue(value==a || value==b)}
-        }.value
-        for i in 1...100 {_ = try await publisher.publish(i%2==0 ? a : b,revision:UInt64(i))}
-        await reads
-    }
-}
-
 @MainActor final class WidgetNavigationTests:XCTestCase {
     func testPendingNewSurvivesUnreadyStoreAndLeaveFailure() async throws {
         let router=WidgetRouteCoordinator()
@@ -95,40 +43,9 @@ final class WidgetSnapshotTests:XCTestCase {
         let deleted=try await store.resolveWidgetRoute(.note(noteID:a.note.id,pageID:a.pages[0].id))
         XCTAssertEqual(deleted,.unavailable)
     }
-    func testCommittedSnapshotExcludesDirtyDraftAndOmitsTextUntilConsent() async throws {
-        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        var content=PageContent();content.textBlocks=[TextBlock(text:"Saved text")]
-        let note=try await store.createNote(title:"Never shared title",contents:[content])
-        var prefs=await store.preferences();prefs.lastPageID=note.pages[0].id;try await store.savePreferences(prefs)
-        try await store.setBookmark(pageID:note.pages[0].id,value:true)
-        let editor=EditorSession(store:store,snapshot:note)
-        var draft=content;draft.textBlocks=[TextBlock(text:"Unsaved secret")];editor.setDraft(draft,pageID:note.pages[0].id)
-        let neutral=try await store.widgetSnapshot(previewEnabled:false)
-        XCTAssertNil(neutral.last?.preview)
-        let consented=try await store.widgetSnapshot(previewEnabled:true)
-        XCTAssertEqual(consented.last?.preview,"Saved text");XCTAssertEqual(consented.bookmark?.preview,"Saved text")
-        XCTAssertEqual(editor.saveState,.dirty)
-    }
 }
 
-
 extension WidgetNavigationTests {
-    func testFailedOptOutRemainsPendingAcrossModelReopenWithoutUndoingLocalSave() async throws {
-        let name="WidgetTests."+UUID().uuidString
-        let defaults=UserDefaults(suiteName:name)!
-        defer {defaults.removePersistentDomain(forName:name)}
-        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let model=LibraryModel(root:root,widgetPublisher:WidgetSnapshotPublisher(directory:nil,reload:{}),widgetDefaults:defaults)
-        await model.open()
-        let store=try XCTUnwrap(model.store)
-        let note=try await store.createNote(title:"Still saved",contents:[PageContent()])
-        await model.setWidgetPreview(true)
-        await model.setWidgetPreview(false)
-        XCTAssertTrue(model.widgetRevocationPending);XCTAssertTrue(model.widgetPublicationFailed)
-        let saved=try await store.listNotes();XCTAssertEqual(saved.first?.id,note.note.id)
-        let reopened=LibraryModel(root:root,widgetPublisher:WidgetSnapshotPublisher(directory:nil,reload:{}),widgetDefaults:defaults)
-        XCTAssertFalse(reopened.widgetPreviewEnabled);XCTAssertTrue(reopened.widgetRevocationPending)
-    }
     func testNewRouteReplacesSuspendedRouteAndDoesNotConsumeEitherOnReadinessFailure() async throws {
         let router=WidgetRouteCoordinator(),store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let old=MeetingBookRoute.note(noteID:UUID(),pageID:UUID());router.receive(old)
@@ -139,24 +56,13 @@ extension WidgetNavigationTests {
     }
 }
 
-
-extension WidgetSnapshotTests {
-    func testSchemaRejectsUnknownPayloadAndOversizedUnicodeCluster() throws {
-        var object=try XCTUnwrap(JSONSerialization.jsonObject(with:WidgetSnapshot().encoded()) as? [String:Any])
-        object["notebookText"]="Unexpected private payload"
-        XCTAssertThrowsError(try WidgetSnapshot.decode(JSONSerialization.data(withJSONObject:object)))
-        let cluster="e"+String(repeating:"\u{301}",count:20000)
-        XCTAssertLessThanOrEqual(WidgetSnapshot.boundedPreview(cluster).utf8.count,12000)
-    }
-}
-
 extension WidgetNavigationTests {
     func testColdFailureThenRetryRetainsRouteAndSuppressesStartupSelection() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         let obstacle=root.appendingPathComponent("incomplete-import")
         try Data("Keep this file".utf8).write(to:obstacle)
-        let model=LibraryModel(root:root,widgetPublisher:WidgetSnapshotPublisher(directory:nil,reload:{}))
+        let model=LibraryModel(root:root)
         let router=WidgetRouteCoordinator();router.receive(.new)
         await model.open()
         XCTAssertFalse(model.storeReady);XCTAssertNil(model.store)
@@ -170,50 +76,6 @@ extension WidgetNavigationTests {
         XCTAssertEqual(ready,.new);router.finish()
         let again=try await router.resolve(store:model.store,leave:{XCTFail("Already consumed route repeated")})
         XCTAssertNil(again)
-    }
-}
-
-extension WidgetNavigationTests {
-    func testCommittedCaptureCannotPublishAfterLaterSaveButDirtyDraftDoesNotBlockIt() async throws {
-        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        let note=try await store.createNote(title:"Saved",contents:[PageContent()])
-        var prefs=await store.preferences();prefs.lastPageID=note.pages[0].id;try await store.savePreferences(prefs)
-        let old=try await store.widgetCapture(previewEnabled:true)
-        try await store.setBookmark(pageID:note.pages[0].id,value:true)
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),writer=WidgetSnapshotPublisher(directory:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),reload:{})
-        do {_ = try await writer.publish(old.snapshot,revision:1,commitGuard:old.guardValue);XCTFail("Stale committed capture published")} catch {}
-        let editor=EditorSession(store:store,snapshot:note)
-        var draft=PageContent();draft.textBlocks=[TextBlock(text:"Private draft")];editor.setDraft(draft,pageID:note.pages[0].id)
-        let current=try await store.widgetCapture(previewEnabled:true)
-        let dirtyWriter=WidgetSnapshotPublisher(directory:dir,reload:{})
-        _ = try await dirtyWriter.publish(current.snapshot,revision:2,commitGuard:current.guardValue)
-        XCTAssertEqual(WidgetSnapshot.read(from:dir).last?.preview,"")
-        XCTAssertEqual(editor.saveState,.dirty)
-    }
-    func testAccountArchiveNeutralizesPreviouslyConsentedSnapshot() async throws {
-        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        let note=try await store.createNote(title:"Local",contents:[PageContent()])
-        var prefs=await store.preferences();prefs.lastPageID=note.pages[0].id;try await store.savePreferences(prefs)
-        let original=try await store.widgetSnapshot(previewEnabled:true);XCTAssertNotNil(original.last)
-        let scope=try await store.syncScope();_ = try await store.archiveScope(expected:scope)
-        let neutral=try await store.widgetSnapshot(previewEnabled:true)
-        XCTAssertNil(neutral.last);XCTAssertNil(neutral.bookmark);XCTAssertFalse(neutral.previewEnabled)
-    }
-}
-
-extension WidgetSnapshotTests {
-    func testCoalescingKeepsExactBytesButPublishesChangedUnicodeScalars() async throws {
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),note=UUID(),page=UUID()
-        let writer=WidgetSnapshotPublisher(directory:dir,reload:{})
-        let first=WidgetSnapshot(previewEnabled:true,last:.init(noteID:note,pageID:page,preview:"\u{e9}"))
-        _ = try await writer.publish(first,revision:1)
-        var same=first;same.generation=UUID()
-        _ = try await writer.publish(same,revision:2)
-        XCTAssertEqual(WidgetSnapshot.read(from:dir).generation,first.generation)
-        let different=WidgetSnapshot(previewEnabled:true,last:.init(noteID:note,pageID:page,preview:"e\u{301}"))
-        _ = try await writer.publish(different,revision:3)
-        XCTAssertEqual(WidgetSnapshot.read(from:dir).last?.preview?.unicodeScalars.map(\.value),[101,769])
-        XCTAssertTrue(try dir.appendingPathComponent(WidgetSnapshot.filename).resourceValues(forKeys:[.isExcludedFromBackupKey]).isExcludedFromBackup == true)
     }
 }
 
@@ -240,21 +102,6 @@ extension WidgetNavigationTests {
         router.receive(.new)
         let warm=try await router.resolve(store:store,leave:{try await editor.leave()})
         XCTAssertEqual(warm,.new)
-    }
-}
-
-
-extension WidgetSnapshotTests {
-    func testPhysicalCompleteFileProtection() async throws {
-        #if targetEnvironment(simulator)
-        throw XCTSkip("Simulator does not expose NSFileProtection attributes; physical lock/unlock proof remains a release gate.")
-        #else
-        let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let writer=WidgetSnapshotPublisher(directory:dir,reload:{})
-        _ = try await writer.publish(WidgetSnapshot(),revision:1)
-        let attributes=try FileManager.default.attributesOfItem(atPath:dir.appendingPathComponent(WidgetSnapshot.filename).path)
-        XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType,.complete)
-        #endif
     }
 }
 
@@ -329,5 +176,38 @@ extension WidgetRouteOrchestrationTests {
         XCTAssertTrue(route.endAttempt(),"A newer request is a genuine trailing event")
         XCTAssertTrue(route.beginAttempt(eligible:true))
         route.finish();XCTAssertFalse(route.endAttempt())
+    }
+}
+
+extension WidgetRouteTests {
+    func testContinueRouteIsExactAndRejectsEveryNearMiss() {
+        let exact="meetingbook://continue",p="abcdef12-1234-1234-1234-123456789abc"
+        XCTAssertEqual(MeetingBookRoute.parse(exact),.continueWriting)
+        for value in [exact+"/",exact+"?",exact+"#","MEETINGBOOK://continue","meetingbook://Continue","meetingbook://user@continue",exact+":80",exact+"?page="+p,exact+"&x=1",exact+"#x",exact+"/"+p,"meetingbook://%63ontinue","meetingbook://continue/..","meetingbook:continue","https://continue",exact+" ",exact+String(repeating:"x",count:40000)] {
+            XCTAssertNil(MeetingBookRoute.parse(value),value)
+        }
+    }
+}
+
+extension WidgetNavigationTests {
+    func testContinueOpensThePageLastWorkedOnAndANewNoteWhenThereIsNone() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let router=WidgetRouteCoordinator();router.receive(.continueWriting)
+        XCTAssertTrue(router.hasReceivedRoute,"The start setting must not run once the link has arrived")
+        let empty=try await router.resolve(store:store,leave:{})
+        XCTAssertEqual(empty,.new,"An empty library has nothing to continue")
+        let a=try await store.createNote(title:"A",contents:[PageContent(),PageContent()]),b=try await store.createNote(title:"B",contents:[PageContent()])
+        let untouched=try await router.resolve(store:store,leave:{})
+        XCTAssertEqual(untouched,.new,"No page has been worked on yet")
+        var preferences=await store.preferences();preferences.lastPageID=a.pages[1].id;try await store.savePreferences(preferences)
+        // The start setting "bookmark" would open this page; the route does not.
+        try await store.setBookmark(pageID:b.pages[0].id,value:true)
+        let last=try await router.resolve(store:store,leave:{})
+        XCTAssertEqual(last,.page(a.pages[1].id));XCTAssertEqual(router.pending,.continueWriting)
+        try await store.trash(noteID:a.note.id)
+        let trashed=try await router.resolve(store:store,leave:{})
+        XCTAssertEqual(trashed,.new,"A page in the trash is not continued")
+        router.finish();XCTAssertNil(router.pending)
+        let notes=try await store.listNotes();XCTAssertEqual(notes.map(\.id),[b.note.id],"Resolving creates nothing")
     }
 }

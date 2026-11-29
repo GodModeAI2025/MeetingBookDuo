@@ -3,17 +3,69 @@ import MeetingBookCore
 import CloudKit
 
 @main struct MeetingBookApp: App {
-    @State private var library=LibraryModel()
+    @State private var shelf:BookShelf
     @State private var personalSymbols=PersonalSymbolStore()
-    @State private var bookCover=BookCoverStore()
+    @State private var crash:String?
+    init() {
+        _crash=State(initialValue:CrashRecord.read());CrashRecord.install();WidgetLeftovers.sweep()
+        let shelf=BookShelf();BookShelf.current=shelf;_shelf=State(initialValue:shelf)
+        #if DEBUG
+        // For UI tests: MEETINGBOOK_TEST_RAISE=1 stops the app two seconds after launch, as an exception nobody catches does.
+        let environment=ProcessInfo.processInfo.environment
+        if environment["MEETINGBOOK_TEST_RAISE"] == "1",UUID(uuidString:environment["MEETINGBOOK_TEST_LIBRARY"] ?? "") != nil {
+            DispatchQueue.main.asyncAfter(deadline:.now()+2) {NSException(name:.genericException,reason:"MEETINGBOOK_TEST_RAISE").raise()}
+        }
+        #endif
+    }
     var body: some Scene {
         WindowGroup {
-            NotebookView(library:library)
+            NotebookView(library:shelf.library).id(shelf.active)
                 .environment(\.personalSymbols,personalSymbols)
-                .environment(\.bookCover,bookCover)
+                .environment(\.bookCover,shelf.cover)
                 .task {await personalSymbols.load()}
-                .task {await bookCover.load()}
+                .alert("MeetingBook stopped unexpectedly",isPresented:Binding(get:{crash != nil},set:{if !$0 {crash=nil;CrashRecord.clear()}}),presenting:crash) { report in
+                    Button("Copy report") {UIPasteboard.general.string=report}
+                    Button("Close",role:.cancel) {}
+                } message: { _ in Text("The report names the error and the place in the app where it happened. Copy it to send it with your feedback.") }
         }
+    }
+}
+
+/// What the system's crash report leaves out: the name and the reason of an Objective-C exception nobody caught, and the frames it was thrown from.
+/// The note is written as the app stops and offered at the next launch until it has been seen. Nothing is sent anywhere.
+/// shortcut: Swift traps and signals leave no note, the system's report shows their place in the app; add signal handlers if a report ever lacks it.
+enum CrashRecord {
+    static let url=URL.cachesDirectory.appending(path:"last-exception.txt")
+    nonisolated(unsafe) private static var head=""
+    nonisolated(unsafe) private static var previous:(@convention(c) (NSException) -> Void)?
+    static func install() {
+        let info=Bundle.main.infoDictionary
+        head="MeetingBook \(info?["CFBundleShortVersionString"] ?? "") (\(info?["CFBundleVersion"] ?? "")), \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        previous=NSGetUncaughtExceptionHandler()
+        NSSetUncaughtExceptionHandler { exception in
+            let lines=[CrashRecord.head,exception.name.rawValue,exception.reason ?? ""]+exception.callStackSymbols
+            try? lines.joined(separator:"\n").write(to:CrashRecord.url,atomically:true,encoding:.utf8)
+            CrashRecord.previous?(exception)
+        }
+    }
+    /// The note of a launch before this one. It stays until its alert has been closed: another alert may stand in front of it at launch.
+    static func read() -> String? {try? String(contentsOf:url,encoding:.utf8)}
+    static func clear() {try? FileManager.default.removeItem(at:url)}
+}
+
+/// What the widgets of earlier versions were given: links to bookmarked pages and, with consent, the first words of a note or pictures of pages.
+/// No widget is left to read it and no switch to take it back, so the app keeps its App Group to remove it.
+/// Tried at launch and whenever the app comes to the front, until nothing is left: a launch on a locked device may be refused.
+@MainActor enum WidgetLeftovers {
+    private static var gone=false
+    static func sweep() {
+        if !gone {gone=remove(in:FileManager.default.containerURL(forSecurityApplicationGroupIdentifier:"group.de.meetingbook.app"),defaults:.standard)}
+    }
+    /// The consent switches go too, so none outlives what it was given for. Answers whether nothing is left.
+    nonisolated static func remove(in group:URL?,defaults:UserDefaults) -> Bool {
+        for key in ["widgetPagePreview","widgetRevocationPending","widgetTextPreview"] {defaults.removeObject(forKey:key)}
+        guard let folder=group?.appendingPathComponent("WidgetData",isDirectory:true) else {return true}
+        do {try FileManager.default.removeItem(at:folder);return true} catch CocoaError.fileNoSuchFile {return true} catch {return false}
     }
 }
 
@@ -48,22 +100,17 @@ import CloudKit
     @ObservationIgnored private let launchSync:LaunchSyncOperations
     @ObservationIgnored private(set) var launchResumeTask:Task<Void,Never>?
     private var launchResumeAttempted=false
-    init(root:URL? = nil,launchSync:LaunchSyncOperations = .native,widgetPublisher:WidgetSnapshotPublisher = WidgetSnapshotPublisher(),widgetDefaults:UserDefaults = .standard) {
-        self.widgetPublisher=widgetPublisher;self.widgetDefaults=widgetDefaults
-        widgetPreviewEnabled=widgetDefaults.bool(forKey:"widgetTextPreview")
-        widgetRevocationPending=widgetDefaults.bool(forKey:"widgetRevocationPending")
-        requestedRoot=root;self.launchSync=launchSync
+    @ObservationIgnored private var disabledEpoch:UUID?
+    init(root:URL? = nil,launchSync:LaunchSyncOperations = .native,allowsCloud:Bool=true) {
+        self.allowsCloud=allowsCloud;requestedRoot=root;self.launchSync=launchSync
         accountObserver=NotificationCenter.default.addObserver(forName:.CKAccountChanged,object:nil,queue:nil) { [weak self] _ in
             Task { @MainActor [weak self] in await self?.accountChanged() }
         }
     }
-    @ObservationIgnored let widgetPublisher:WidgetSnapshotPublisher
-    @ObservationIgnored private let widgetDefaults:UserDefaults
-    @ObservationIgnored private var widgetRevision:UInt64=0
-    var widgetPreviewEnabled:Bool
-    var widgetRevocationPending:Bool
-    var widgetPublicationFailed=false
+    /// Only the first book reaches iCloud: every book shares one zone, and their notes would merge there.
+    let allowsCloud:Bool
     var storeReady=false
+    private(set) var openFailed=false
     var restoring=false
     var restoreGeneration=0
     private var routingGeneration=0
@@ -87,9 +134,10 @@ import CloudKit
     private(set) var safetyDirectory: URL?
     private(set) var baseRoot: URL?
     private var cleanedRecoveryRoots=false
+    private var cleanedTransfers=false
     private(set) var store: NotebookStore?
     private(set) var notes: [Note]=[]
-    var bookmarkGeneration=0 {didSet {Task {await refreshWidget()}}}
+    var bookmarkGeneration=0
     var error: String?
     private var opening: Task<NotebookStore,Error>?
     func open() async {
@@ -102,6 +150,8 @@ import CloudKit
                     if let value=ProcessInfo.processInfo.environment["MEETINGBOOK_TEST_LIBRARY"],let id=UUID(uuidString:value) { root=root.deletingLastPathComponent().appendingPathComponent("UITestLibraries").appendingPathComponent(id.uuidString) }
                     #endif
                     root=requestedRoot ?? root
+                    // A listed book whose folder is gone stays unavailable; it is not made anew, empty.
+                    if let requestedRoot,!FileManager.default.fileExists(atPath:requestedRoot.deletingLastPathComponent().path) {throw NotebookError.notFound}
                     baseRoot=root
                     let recovery=recoveryService ?? ColdRecoveryService(baseRoot:root);recoveryService=recovery
                     if !cleanedRecoveryRoots { try await recovery.cleanAbandonedImportFiles();cleanedRecoveryRoots=true }
@@ -111,7 +161,7 @@ import CloudKit
                     if root.path != baseRoot?.path,let id=UUID(uuidString:root.lastPathComponent) {store=try await recovery.prepareOwnedLibrary(rootID:id).store}
                     else {store=try await NotebookStore.open(root:root)}
                     #if DEBUG
-                    try await FontStudioFixture.installIfRequested(store:store)
+                    if allowsCloud {try await FontStudioFixture.installIfRequested(store:store)}
                     #endif
                     return store
                 }
@@ -123,6 +173,8 @@ import CloudKit
             if let store {
                 let root=store.root
                 transferDirectory=root.appendingPathComponent("Transfers/Temporary");safetyDirectory=root.appendingPathComponent("RecoveryPackages")
+                // Once per launch, before any export or import exists: exports and import copies abandoned by a quit must not pile up.
+                if !cleanedTransfers {cleanedTransfers=true;_ = try? await store.prepareTransferDirectories()}
                 syncScope=try await store.syncScope()
                 guard route==routingGeneration else {return}
                 if !same {syncStatus=syncScope?.accountFingerprint == nil ? .local : .disabled}
@@ -133,24 +185,24 @@ import CloudKit
             try await installSyncUIFixtureIfRequested()
             #endif
             storeReady=true
-            await refreshWidget()
             scheduleLaunchResume()
-        } catch { self.error=error.localizedDescription }
+        } catch {
+            openFailed=store == nil;self.error=error.localizedDescription
+        }
     }
-    func retry() async { opening=nil;await open() }
+    func retry() async { opening=nil;openFailed=false;await open() }
     func reload(wakeSync:Bool=true) async throws {
         guard let store else { return };let generation=restoreGeneration,route=routingGeneration
         let result=try await store.listNotes(includeDeleted:true)
         guard self.store?.identity==store.identity,restoreGeneration==generation,routingGeneration==route else {return};notes=result
         if wakeSync {syncForeground()}
-        await refreshWidget()
     }
 }
 
 extension LibraryModel {
     /// Local open finishes first. Only this process's first selected-root startup can schedule a resume.
     private func scheduleLaunchResume() {
-        guard !launchResumeAttempted else {return};launchResumeAttempted=true
+        guard allowsCloud,!launchResumeAttempted else {return};launchResumeAttempted=true
         guard let target=store,let scope=syncScope,scope.enabled,scope.accountFingerprint != nil,
               scope.receiveOnly != true,scope.archived != true,target.root.path != baseRoot?.path else {return}
         let route=routingGeneration,token=accountEpoch.read()
@@ -183,6 +235,7 @@ extension LibraryModel {
             } catch {
                 await connected?.disconnect()
                 if self.syncService === connected {self.syncService=nil}
+                if token != self.accountEpoch.read(),self.accountEpoch.read()==self.disabledEpoch {return}
                 if token != self.accountEpoch.read() {
                     await self.accountChanged()
                     do {_ = try await self.recoverInterruptedSelection()}
@@ -205,8 +258,10 @@ extension LibraryModel {
     private func check(_ token:UUID) throws {try accountEpoch.withCurrent(token,{})}
     private func quiesce() async throws {
         guard !restoring,openFontStudios.isEmpty else {throw TransferError.openFontProject}
-        restoring=true
         let participating=editors.compactMap(\.value).filter{$0.store.identity==store?.identity}
+        // An open board's draft lives beside this store and goes onto its page only when the board closes.
+        guard participating.allSatisfy({$0.board == nil}) else {throw TransferError.unsavedWindows}
+        restoring=true
         for editor in participating {editor.navigationLocked=true}
         do {for editor in participating {try await editor.leave()}}
         catch {endTransition();throw error}
@@ -223,13 +278,13 @@ extension LibraryModel {
             opening=Task {selected};bookmarkGeneration+=1
         }
         storeReady=true
-        await refreshWidget();try check(token)
+        try check(token)
         if pendingRefresh.remove(selected.identity) != nil {try await reload();try check(token)}
     }
     /// A receipt remains with its originating store; it cannot reload a newly selected account.
     /// Events coalesce across windows; a commit during a request retains one trailing drain.
     func syncForeground() {
-        guard let store,storeReady,inspection==nil,let scope=syncScope,scope.enabled,
+        guard allowsCloud,let store,storeReady,inspection==nil,let scope=syncScope,scope.enabled,
               scope.accountFingerprint != nil,scope.receiveOnly != true,scope.archived != true,
               syncStatus != .accountBlocked,store.root.path != baseRoot?.path else {return}
         syncWakeup=(store.identity,accountEpoch.read());scheduleSyncDrain()
@@ -285,7 +340,8 @@ extension LibraryModel {
         }
     }
     func beginCloudInspection() async {
-        guard !syncBusy else {return};syncBusy=true;defer{syncBusy=false}
+        guard allowsCloud,!syncBusy else {return};syncBusy=true;defer{syncBusy=false}
+        let start=accountEpoch.read()
         do {
             let configuration:CloudKitConfiguration
             do {configuration=try configuredCloud()} catch {syncMessage=String(localized:"iCloud is not available in this version. Your notebook stays on this device.");return}
@@ -303,7 +359,7 @@ extension LibraryModel {
             inspectionToken=try await candidate.store.syncGraphToken();inspectionNotes=try await candidate.store.listNotes().count
             try check(token);syncStatus = .choice;syncMessage=nil
             try await refreshSyncDiagnostics()
-        } catch {await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:start) {return};await syncFailed(error)}
     }
     /// Local selection commit, shared by production and deterministic integration tests; never sends.
     func activateCloudChoice(merge:Bool,personalContentConsent:Bool) async throws -> (store:NotebookStore,scope:SyncScope) {
@@ -349,10 +405,13 @@ extension LibraryModel {
             try await native.connect(configuration:configuration,accountFingerprint:selected.scope.accountFingerprint!);try check(token)
             try await requestRefreshingLocal(store:selected.store,scope:selected.scope,token:token) {try await native.requestSync()};try check(token)
             try await refreshAfterSync(store:selected.store,scope:selected.scope)
-        } catch {if token != accountEpoch.read() {await accountChanged()};await syncFailed(error)}
+        } catch {
+            if await stoppedByDisable(since:token) {return}
+            if token != accountEpoch.read() {await accountChanged()};await syncFailed(error)
+        }
     }
     func disableCloud() async {
-        accountEpoch.invalidate();let native=syncService;syncService=nil;inspection=nil;inspectionScope=nil;inspectionToken=nil
+        accountEpoch.invalidate();disabledEpoch=accountEpoch.read();let native=syncService;syncService=nil;inspection=nil;inspectionScope=nil;inspectionToken=nil
         do {
             if let native {try await native.disable()}
             if let store {let current=try await store.syncScope();if current.enabled {_ = try await store.disableKeepingLocalData(expected:current)}}
@@ -361,8 +420,6 @@ extension LibraryModel {
     }
     func accountChanged() async {
         accountEpoch.invalidate()
-        if syncScope?.accountFingerprint != nil || inspection != nil || syncService != nil {syncStatus = .accountBlocked}
-        await refreshWidget(neutral:true)
         guard syncScope?.accountFingerprint != nil || inspection != nil || syncService != nil else {return}
         let native=syncService;syncService=nil;inspection=nil;inspectionScope=nil;inspectionToken=nil
         syncStatus = .accountBlocked;syncMessage=String(localized:"The iCloud account changed. Previous notes and drafts remain on this device. Choose an account explicitly before transferring again.")
@@ -372,7 +429,8 @@ extension LibraryModel {
         } catch {syncMessage=error.localizedDescription}
     }
     func resumeInspection(_ id:UUID) async {
-        guard !syncBusy,let recoveryService else {return};syncBusy=true;defer{syncBusy=false}
+        guard allowsCloud,!syncBusy,let recoveryService else {return};syncBusy=true;defer{syncBusy=false}
+        let start=accountEpoch.read()
         do {
             let configuration=try configuredCloud()
             accountEpoch.invalidate();let token=accountEpoch.read()
@@ -383,17 +441,18 @@ extension LibraryModel {
             guard scope.accountFingerprint==fingerprint,scope.container==configuration.container,scope.environment==configuration.environment,scope.receiveOnly==true else {throw NotebookError.revisionConflict}
             inspection=candidate;inspectionScope=scope;inspectionToken=nil
             try await runCloudRequest(token:token)
-        } catch {await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:start) {return};await syncFailed(error)}
     }
     func retryCloud() async {
         guard !syncBusy else {return};syncBusy=true;defer{syncBusy=false}
         let token=accountEpoch.read()
         do {try await runCloudRequest(token:token)} catch {
+            if token != accountEpoch.read(),accountEpoch.read()==disabledEpoch {return}
             if token != accountEpoch.read() {await accountChanged()};await syncFailed(error)
         }
     }
     private func runCloudRequest(token:UUID) async throws {
-        guard let target=inspection?.store ?? store else {throw NotebookError.notFound}
+        guard allowsCloud,let target=inspection?.store ?? store else {throw NotebookError.notFound}
         let startingScope=try await target.syncScope();try check(token)
         guard inspection==nil || startingScope.receiveOnly==true else {throw SyncChoiceError.interrupted}
         let restart=await syncService?.requiresRestart ?? false,connected=await syncService?.isConnected ?? false
@@ -401,7 +460,7 @@ extension LibraryModel {
             let old=syncService;syncService=nil;await old?.disconnect();try check(token)
             let configuration=try configuredCloud(),fingerprint=try await CloudKitAccountDiscovery().discover(configuration:configuration);try check(token)
             let oldScope=try await target.syncScope();try check(token)
-            guard oldScope.accountFingerprint==fingerprint,oldScope.container==configuration.container,oldScope.environment==configuration.environment else {throw NotebookError.revisionConflict}
+            guard oldScope.accountFingerprint==fingerprint,oldScope.container==configuration.container,oldScope.environment==configuration.environment else {throw SyncChoiceError.accountMismatch}
             let scope:SyncScope
             if oldScope.receiveOnly==true {scope=try await target.resumeCloudInspection(expected:oldScope,engineID:UUID());inspectionScope=scope}
             else {scope=try await target.bindAccountAfterConsent(fingerprint:fingerprint,container:configuration.container,environment:configuration.environment,expected:oldScope,engineID:UUID())}
@@ -430,7 +489,7 @@ extension LibraryModel {
         pendingSync=pending;pageConflicts=conflicts;conflictSubjects=subjects;syncFontNames=fontNames;conflictToken=token;transportIssues=transport.issues
         if inspection != nil {return}
         syncScope=scope
-        if !scope.enabled || syncService == nil {if syncStatus != .accountBlocked && syncStatus != .integrity {syncStatus=scope.accountFingerprint == nil ? .local : .disabled}}
+        if !scope.enabled || syncService == nil {if syncStatus != .accountBlocked && syncStatus != .integrity {syncStatus = !scope.enabled || scope.receiveOnly == true ? (scope.accountFingerprint == nil ? .local : .disabled) : transport.issues.values.contains(where:{$0.code == .quota}) ? .quota : .offline}}
         else if transport.issues.values.contains(where:{$0.code == .quota}) {syncStatus = .quota}
         else if transport.issues.values.contains(where:{$0.code == .offline || $0.code == .rateLimited}) {syncStatus = .offline}
         else if syncStatus != .integrity {syncStatus = pending.isEmpty && conflicts.isEmpty && outgoing==0 && refetch==0 && transport.issues.isEmpty ? .checked : .pending}
@@ -463,7 +522,9 @@ extension LibraryModel {
         bookmarkGeneration+=1
     }
     func resolveConflict(page:UUID? = nil,transaction:UUID? = nil,choice:SyncConflictChoice,token:String) async {
-        guard !syncBusy,inspection==nil,let store else {return};syncBusy=true;defer{syncBusy=false}
+        guard !syncBusy,inspection==nil,let store else {return}
+        guard syncScope?.enabled == true else {syncMessage=String(localized:"Transfer is off. Resume it to decide.");return}
+        syncBusy=true;defer{syncBusy=false}
         do {
             let scope=try await store.syncScope()
             if let page {_ = try await store.resolvePageConflict(id:page,choice:choice,expectedToken:token,scope:scope)}
@@ -482,6 +543,7 @@ extension LibraryModel {
         } catch {await syncFailed(error)}
     }
     func retryIssue(_ id:String) async {
+        guard inspection != nil || syncScope?.enabled == true else {return}
         do {try await syncService?.retryTransportIssue(id);await retryCloud()} catch {await syncFailed(error)}
     }
     func loadRetainedRoots() async {
@@ -510,18 +572,27 @@ extension LibraryModel {
             let epoch=accountEpoch
             try await recoveryService.activateOwnedLibrary(rootID:id,expectedScope:scope,publication:{action in try epoch.withCurrent(token,action)})
             try await publish(candidate.store,token:token);try await refreshSyncDiagnostics();await loadRetainedRoots()
-        } catch {await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:token) {return};await syncFailed(error)}
+    }
+    /// Disable already set the state; only a library switch it interrupted still needs the pointer and the model to agree.
+    private func stoppedByDisable(since token:UUID) async -> Bool {
+        guard token != accountEpoch.read(),accountEpoch.read()==disabledEpoch else {return false}
+        do {if try await recoverInterruptedSelection() {syncMessage=String(localized:"The selected library was reopened after an interrupted switch. Both libraries were kept; transfer remains stopped.")}}
+        catch {syncStatus = .integrity;syncMessage=error.localizedDescription}
+        return true
     }
     private func syncFailed(_ failure:Error) async {
         if let choice=failure as? SyncChoiceError,case .accountMismatch=choice {
             syncStatus = .accountBlocked;syncMessage=choice.localizedDescription
         } else if let unavailable=failure as? CloudKitAccountDiscovery.AccountUnavailable {
-            syncStatus = .accountBlocked
+            if unavailable.status == .noAccount || unavailable.status == .restricted {syncStatus = .accountBlocked}
             switch unavailable.status {
             case .noAccount: syncMessage=String(localized:"Sign in to iCloud in Settings to use transfer. Local work remains available.")
             case .restricted: syncMessage=String(localized:"iCloud access is restricted. Local work remains available.")
             default: syncMessage=String(localized:"iCloud account availability could not be confirmed. Try again later.")
             }
+        } else if (failure as? NotebookError) == .revisionConflict {
+            syncStatus = .integrity;syncMessage=String(localized:"The library changed while transfer was running. Nothing was lost; try again.")
         } else {syncStatus = .integrity;syncMessage=failure.localizedDescription}
         try? await refreshSyncDiagnostics()
         if let cloud=failure as? CKError {
@@ -531,6 +602,7 @@ extension LibraryModel {
             default: break
             }
         }
+        if let unavailable=failure as? CloudKitAccountDiscovery.AccountUnavailable,unavailable.status != .noAccount,unavailable.status != .restricted,syncScope?.enabled == true {syncStatus = .offline}
         do {
             if try await recoverInterruptedSelection() {
                 syncStatus = .integrity;syncMessage=String(localized:"The selected library was reopened after an interrupted switch. Both libraries were kept; transfer remains stopped.")
@@ -557,7 +629,7 @@ extension LibraryModel {
 extension LibraryModel {
     /// Test-only UI fixture using real store/wire contracts. No native account or engine is created.
     private func installSyncUIFixtureIfRequested() async throws {
-        guard !syncFixtureInstalled,ProcessInfo.processInfo.environment["MEETINGBOOK_TEST_LIBRARY"] != nil,
+        guard allowsCloud,!syncFixtureInstalled,ProcessInfo.processInfo.environment["MEETINGBOOK_TEST_LIBRARY"] != nil,
               let mode=ProcessInfo.processInfo.environment["MEETINGBOOK_SYNC_FIXTURE"],["quota","conflict"].contains(mode),let store else {return}
         syncFixtureInstalled=true
         let scope=try await store.bindAccountAfterConsent(fingerprint:String(repeating:"a",count:64),container:"iCloud.de.meetingbook.app",environment:"development",expected:store.syncScope(),engineID:UUID())
@@ -606,43 +678,4 @@ struct LaunchSyncOperations:Sendable {
         do {try await native.connect(configuration:configuration,accountFingerprint:scope.accountFingerprint!);return native}
         catch {await native.disconnect();throw error}
     },request:{try await $0.requestSync()})
-}
-
-
-extension LibraryModel {
-    func setWidgetPreview(_ enabled:Bool) async {
-        widgetPreviewEnabled=enabled
-        widgetDefaults.set(enabled,forKey:"widgetTextPreview")
-        if !enabled {
-            widgetRevocationPending=true
-            widgetDefaults.set(true,forKey:"widgetRevocationPending")
-        }
-        await refreshWidget()
-    }
-    /// Widget errors never propagate into a successful local save or root choice.
-    func refreshWidget(neutral:Bool=false) async {
-        widgetRevision &+= 1
-        let revision=widgetRevision,source=store,epoch=accountEpoch.read()
-        let preview=widgetPreviewEnabled
-        await Task.yield()
-        guard revision==widgetRevision else {return}
-        do {
-            let snapshot:WidgetSnapshot,commitGuard:StorePublicationGuard?
-            if !neutral,storeReady,syncStatus != .accountBlocked,let source {
-                let capture=try await source.widgetCapture(previewEnabled:preview)
-                snapshot=capture.snapshot;commitGuard=capture.guardValue
-            } else {snapshot=WidgetSnapshot();commitGuard=nil}
-            guard revision==widgetRevision,source?.identity==store?.identity,epoch==accountEpoch.read(),preview==widgetPreviewEnabled else {return}
-            let published=try await widgetPublisher.publish(snapshot,revision:revision,commitGuard:commitGuard)
-            guard revision==widgetRevision,published else {return}
-            widgetPublicationFailed=false
-            if !snapshot.previewEnabled {
-                widgetRevocationPending=false
-                widgetDefaults.set(false,forKey:"widgetRevocationPending")
-            }
-        } catch {
-            guard revision==widgetRevision else {return}
-            widgetPublicationFailed=true
-        }
-    }
 }

@@ -88,7 +88,7 @@ struct SymbolStudio: View {
                 }
             }
             ForEach(AppSymbol.Category.allCases) { category in
-                Section { ForEach(AppSymbol.allCases.filter {$0.category==category && $0 != .library && $0 != .search}) { symbol in
+                Section { ForEach(AppSymbol.allCases.filter {$0.category==category && $0 != .search}) { symbol in
                     Button { request(.symbol(symbol)) } label: {
                         HStack(spacing:12) {
                             Image(systemName:symbol.standardSymbol).font(.title3).frame(width:28).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -132,8 +132,8 @@ struct SymbolStudio: View {
                                 Text("Draw your symbol here").font(.callout).foregroundStyle(.primary)
                             }.allowsHitTesting(false).accessibilityHidden(true)
                         }
-                    }.aspectRatio(1,contentMode:.fit).frame(maxWidth:520)
-                        .background(paperAppearance.color,in:RoundedRectangle(cornerRadius:20))
+                    }.environment(\.colorScheme,.light).aspectRatio(1,contentMode:.fit).frame(maxWidth:520)
+                        .background(Color(uiColor:PageRenderer.paperColor(paperAppearance.paper)),in:RoundedRectangle(cornerRadius:20))
                         .clipShape(RoundedRectangle(cornerRadius:20))
                         .overlay(RoundedRectangle(cornerRadius:20).stroke(.quaternary))
                         .disabled(draft.busy)
@@ -264,7 +264,8 @@ private struct SymbolBoard: UIViewRepresentable {
         let view=SymbolBoardView();view.canvas.delegate=context.coordinator;return view
     }
     func updateUIView(_ view: SymbolBoardView,context: Context) {
-        view.backgroundColor=context.environment.paperAppearance.uiColor
+        // The board feeds a symbol: black on light paper, also in a dark book.
+        view.backgroundColor=PageRenderer.paperColor(context.environment.paperAppearance.paper)
         view.overrideUserInterfaceStyle = .light
         view.isUserInteractionEnabled=context.environment.isEnabled
         if !draft.active,view.canvas.drawing.dataRepresentation() != draft.drawing.dataRepresentation() {

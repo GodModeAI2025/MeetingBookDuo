@@ -676,6 +676,19 @@ extension FontMergeTests {
         catch {XCTAssertEqual(error as? NotebookError,.revisionConflict)}
         let selected=try await service.selectedRoot();XCTAssertEqual(selected,root.appendingPathComponent("base"))
     }
+    func testDisableDuringChoiceReopensTheLibraryThePointerSelects() async throws {
+        let (model,source,_)=try await preparedChoice(),service=try XCTUnwrap(model.recoveryService)
+        let other=try await service.createOwnedLibrary(),initial=try await other.store.syncScope()
+        let bound=try await other.store.bindAccountAfterConsent(fingerprint:String(repeating:"a",count:64),container:"iCloud.de.meetingbook.app",environment:"development",expected:initial,engineID:UUID())
+        // Stands in for a pointer the interrupted choice already moved.
+        try await service.activateOwnedLibrary(rootID:other.rootID,expectedScope:bound)
+        let disable=Task {await model.disableCloud()}
+        await model.commitCloudChoice(merge:false,personalContentConsent:true);await disable.value
+        let current=try XCTUnwrap(model.store),root=await current.root,selected=try await service.selectedRoot(),scope=try await current.syncScope()
+        XCTAssertNotEqual(current.identity,source.identity);XCTAssertEqual(root.path,selected.path);XCTAssertFalse(scope.enabled)
+        XCTAssertEqual(model.syncStatus,.disabled);XCTAssertNil(model.syncService)
+        XCTAssertEqual(model.syncMessage,String(localized:"The selected library was reopened after an interrupted switch. Both libraries were kept; transfer remains stopped."))
+    }
 }
 
 extension SyncConsentIntegrationTests {
@@ -961,6 +974,43 @@ extension LaunchSyncResumeTests {
         let local=try XCTUnwrap(model.store);_ = try await local.createNote(title:"Still local")
         let notes=try await local.listNotes();XCTAssertEqual(notes.map(\.title),["Still local"])
     }
+    func testTemporarilyUnavailableAccountShowsDelayedAndRetriesOnForeground() async throws {
+        let (root,_)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        probe.onDiscover={if probe.discoveries==1 {throw CloudKitAccountDiscovery.AccountUnavailable(status:.temporarilyUnavailable)}}
+        await model.open();await model.launchResumeTask?.value
+        XCTAssertEqual(model.syncStatus,.offline);XCTAssertEqual(probe.requests,0)
+        model.syncForeground()
+        try await Task.sleep(for:.seconds(1))
+        XCTAssertEqual(probe.discoveries,2);XCTAssertEqual(probe.requests,1)
+    }
+    func testRetryingAnIssueNeverResumesDisabledTransfer() async throws {
+        let (root,store)=try await fixture(enabled:false),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        try await store.setTransportIssue("transport",issue:.init(code:.offline,retryAfter:nil),scope:store.syncScope())
+        await model.open();await model.launchResumeTask?.value
+        try await model.refreshSyncDiagnostics();XCTAssertEqual(model.syncStatus,.disabled)
+        await model.retryIssue("transport")
+        let scope=try await XCTUnwrap(model.store).syncScope();XCTAssertFalse(scope.enabled)
+        XCTAssertEqual(model.syncStatus,.disabled);XCTAssertNil(model.syncMessage);XCTAssertEqual(probe.discoveries,0)
+    }
+    func testDisablingDuringABackgroundTransferIsNotAnAccountChange() async throws {
+        let (root,_)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        probe.onRequest={XCTAssertTrue(model.syncBusy);await model.disableCloud()}
+        await model.open();await model.launchResumeTask?.value
+        XCTAssertEqual(probe.requests,1)
+        let scope=try await XCTUnwrap(model.store).syncScope();XCTAssertFalse(scope.enabled);XCTAssertNotEqual(scope.archived,true)
+        XCTAssertEqual(model.syncStatus,.disabled);XCTAssertNil(model.syncMessage);XCTAssertNil(model.syncService)
+    }
+    func testConflictDecisionsExplainTransferStateInsteadOfDraftLoss() async throws {
+        let (off,_)=try await fixture(enabled:false),disabled=LibraryModel(root:off,launchSync:operations(Probe()))
+        await disabled.open();await disabled.launchResumeTask?.value;try await disabled.refreshSyncDiagnostics()
+        await disabled.resolveConflict(page:UUID(),choice:.a,token:"x")
+        XCTAssertEqual(disabled.syncMessage,String(localized:"Transfer is off. Resume it to decide."))
+        let (on,_)=try await fixture(),probe=Probe(),enabled=LibraryModel(root:on,launchSync:operations(probe))
+        await enabled.open();await enabled.launchResumeTask?.value;XCTAssertEqual(probe.requests,1)
+        await enabled.resolveConflict(page:UUID(),choice:.a,token:"stale")
+        XCTAssertEqual(enabled.syncMessage,String(localized:"The library changed while transfer was running. Nothing was lost; try again."))
+        XCTAssertEqual(enabled.syncStatus,.integrity)
+    }
 }
 
 
@@ -1007,6 +1057,23 @@ extension LaunchSyncResumeTests {
         XCTAssertEqual(clean.activeContent.textBlocks.first?.text,"Received before send failed")
         XCTAssertEqual(dirty.activeContent,dirtyContent);XCTAssertTrue(dirty.leasedPageIDs.contains(dirty.activePageID))
         XCTAssertTrue(undo.canUndo);XCTAssertEqual(model.syncStatus,.offline);XCTAssertNotNil(model.syncMessage)
+    }
+    func testEnabledTransferWithoutServiceShowsDelayedNotDisabled() async throws {
+        let (root,_)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        probe.onRequest={
+            let local=try XCTUnwrap(model.store)
+            try await local.setTransportIssue("transport",issue:.init(code:.offline,retryAfter:nil),scope:local.syncScope())
+            throw CKError(.networkFailure)
+        }
+        await model.open();await model.launchResumeTask?.value
+        XCTAssertNil(model.syncService)
+        try await model.refreshSyncDiagnostics();XCTAssertEqual(model.syncStatus,.offline)
+        XCTAssertEqual(model.syncScope?.enabled,true)
+        for (inspection,archived) in [(true,false),(false,true)] {
+            let (other,_)=try await fixture(inspection:inspection,archived:archived),idle=LibraryModel(root:other,launchSync:operations(Probe()))
+            await idle.open();await idle.launchResumeTask?.value
+            try await idle.refreshSyncDiagnostics();XCTAssertEqual(idle.syncStatus,.disabled)
+        }
     }
 }
 
@@ -1135,5 +1202,109 @@ extension PackageTests {
         _ = try await store.commit(.init(pageID:note.pages[0].id,expectedRevisionID:note.pages[0].currentRevisionID,content:content))
         let reopened=try await NotebookStore.open(root:root)
         hits=try await reopened.search(query:"not acknowledged",scope:"notes");XCTAssertEqual(hits.count,1)
+    }
+}
+
+extension ColdRecoveryTests {
+    func testOpeningLibraryIsNotOfferedColdRecovery() async throws {
+        // A package tapped in Files can arrive before the library has opened. That is not a broken library.
+        XCTAssertEqual(NotebookView.recoveryRoute(storeReady:false,openFailed:false),.wait)
+        XCTAssertEqual(NotebookView.recoveryRoute(storeReady:true,openFailed:false),.library)
+        XCTAssertEqual(NotebookView.recoveryRoute(storeReady:false,openFailed:true),.cold)
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        try Data("not a library".utf8).write(to:root.appendingPathComponent("stray.txt"))
+        let model=LibraryModel(root:root)
+        XCTAssertFalse(model.openFailed)
+        await model.open()
+        XCTAssertTrue(model.openFailed);XCTAssertNil(model.store);XCTAssertFalse(model.storeReady)
+        try FileManager.default.removeItem(at:root.appendingPathComponent("stray.txt"))
+        await model.retry()
+        XCTAssertFalse(model.openFailed);XCTAssertTrue(model.storeReady)
+    }
+}
+
+extension ColdRecoveryTests {
+    func testRejectedOrDiscardedColdImportLeavesNoEmptyLibrary() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let cold=ColdRecoveryService(baseRoot:root.appendingPathComponent("NotebookLibrary"))
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let bad=root.appendingPathComponent("bad.notebookpkg");try Data("bad zip".utf8).write(to:bad)
+        do { _ = try await cold.inspectImport(url:bad);XCTFail("bad package accepted") } catch {}
+        var retained=try await cold.ownedRootIDs();XCTAssertEqual(retained,[])
+        let source=try await NotebookStore.open(root:root.appendingPathComponent("source"))
+        _ = try await source.createNote(title:"Inspected only")
+        let url=try await NotebookPackage(root:root.appendingPathComponent("exports")).create(store:source)
+        let preview=try await cold.inspectImport(url:url)
+        retained=try await cold.ownedRootIDs();XCTAssertEqual(retained.count,1)
+        try await cold.discard(preview)
+        retained=try await cold.ownedRootIDs();XCTAssertEqual(retained,[])
+    }
+}
+
+extension RecoveryFailureTests {
+    func testFirstAppOpenClearsAbandonedTransferFiles() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        _ = try await NotebookStore.open(root:root).createNote(title:"Kept")
+        let abandoned=root.appendingPathComponent("Transfers/Temporary/Exports/MeetingBook.pdf")
+        try FileManager.default.createDirectory(at:abandoned.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try Data("left by a quit during sharing".utf8).write(to:abandoned)
+        let model=LibraryModel(root:root)
+        await model.open()
+        XCTAssertTrue(model.storeReady);XCTAssertEqual(model.notes.map(\.title),["Kept"])
+        XCTAssertFalse(FileManager.default.fileExists(atPath:abandoned.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath:root.appendingPathComponent("Transfers/Temporary").path))
+    }
+}
+
+extension LaunchSyncResumeTests {
+    func testNewBookModelNeverReachesCloud() async throws {
+        let (root,_)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe),allowsCloud:false)
+        await model.open();XCTAssertNotNil(model.store);XCTAssertNil(model.launchResumeTask)
+        model.syncForeground();try await Task.sleep(for:.milliseconds(700))
+        await model.beginCloudInspection();await model.retryCloud();await model.resumeInspection(UUID())
+        XCTAssertEqual(probe.discoveries,0);XCTAssertEqual(probe.connections,0);XCTAssertEqual(probe.requests,0)
+        XCTAssertNil(model.syncService);XCTAssertNil(model.inspection)
+    }
+}
+
+extension PackageRoundTripTests {
+    func testBoardPictureTravelsThroughPackageByteForByte() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store=try await NotebookStore.open(root:root.appendingPathComponent("store"))
+        let board=try BoardPNGTests.fullBoard()
+        let content=try await BoardPNGTests.page(board,in:store);_ = try await store.createNote(title:"Board",contents:[content])
+        let writer=NotebookPackage(root:root.appendingPathComponent("packages")),package=try await writer.create(store:store)
+        let inspected=try await writer.inspect(url:package,directory:PackageIO.directory(in:root));try await writer.validateNativeAssets(inspected)
+        XCTAssertEqual(try Data(contentsOf:XCTUnwrap(inspected.assets[content.images[0].assetHash])),board.original)
+        XCTAssertEqual(try Data(contentsOf:XCTUnwrap(inspected.assets[content.images[0].previewAssetHash!])),board.preview)
+    }
+    func testStyledPictureTravelsThroughPackageByteForByte() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store=try await NotebookStore.open(root:root.appendingPathComponent("store"))
+        let baked=try PictureRotation.bake(BoardPNGTests.picture(),by:30,style:PictureRotationTests.framed)
+        let content=try await BoardPNGTests.page((baked.original,baked.preview),in:store);_ = try await store.createNote(title:"Styled",contents:[content])
+        let writer=NotebookPackage(root:root.appendingPathComponent("packages")),package=try await writer.create(store:store)
+        let inspected=try await writer.inspect(url:package,directory:PackageIO.directory(in:root));try await writer.validateNativeAssets(inspected)
+        let original=try Data(contentsOf:XCTUnwrap(inspected.assets[content.images[0].assetHash]))
+        XCTAssertEqual(original,baked.original);XCTAssertEqual(PictureRotation.style(in:original)?.look,PictureRotationTests.framed)
+        XCTAssertEqual(try Data(contentsOf:XCTUnwrap(inspected.assets[content.images[0].previewAssetHash!])),baked.preview)
+    }
+    /// Writes the package and the editable paste payload an older build imports in the old-build check. Runs only where the fixture folder exists and leaves files already there alone.
+    func testWritesBoardFixturesForOlderBuilds() async throws {
+        let folder=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("artifacts/qa/fixtures")
+        let package=folder.appendingPathComponent("board-stage0.notebookpkg"),paste=folder.appendingPathComponent("board-stage0-paste.json")
+        guard FileManager.default.fileExists(atPath:folder.path) else { throw XCTSkip("no fixture folder") }
+        guard !FileManager.default.fileExists(atPath:package.path) || !FileManager.default.fileExists(atPath:paste.path) else { throw XCTSkip("fixtures exist") }
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store=try await NotebookStore.open(root:root.appendingPathComponent("store"))
+        // Two document chunks; repeated text keeps the committed files small in git.
+        let document=Data(("{\"format\":1,\"board\":{\"probe\":\""+String(repeating:"board ",count:250_000)+"\"}}").utf8)
+        let board=try BoardPNGTests.board(payload:document)
+        let content=try await BoardPNGTests.page(board,in:store);_ = try await store.createNote(title:"Board fixture",contents:[content])
+        let created=try await NotebookPackage(root:root.appendingPathComponent("packages")).create(store:store)
+        let clipboard=PageClipboard(content:content,assets:[content.images[0].assetHash:board.original,content.images[0].previewAssetHash!:board.preview],fonts:[]);try clipboard.validate()
+        try? FileManager.default.removeItem(at:package);try? FileManager.default.removeItem(at:paste)
+        try FileManager.default.copyItem(at:created,to:package);try JSONEncoder().encode(clipboard).write(to:paste)
     }
 }

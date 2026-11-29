@@ -19,6 +19,8 @@ public struct TemplateConfiguration: Codable, Sendable, Equatable {
     public var holidayJurisdiction = "none"
     public var importedVacations: [CalendarInterval] = []
     public init() {}
+    /// The local day in Gregorian terms, whatever calendar the device is set to.
+    public init(today: Date,calendar: Calendar = .current) { var g=Calendar(identifier:.gregorian);g.timeZone=calendar.timeZone;let d=g.dateComponents([.year,.month,.day],from:today);year=d.year!;month=d.month!;day=d.day! }
     public var lineStep: Double { max(40, ceil(inkAscent + inkDescent)) }
 }
 public struct TemplatePoint: Codable, Sendable, Equatable {

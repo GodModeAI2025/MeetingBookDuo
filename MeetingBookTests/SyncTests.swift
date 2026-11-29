@@ -257,8 +257,26 @@ extension SyncTests {
         _ = try await sender.createNote(title:"Malformed drawing",contents:[content])
         let wires=try await sender.prepareWireOutbox(scope:a)
         for wire in wires {try await receiver.stageWire(wire,scope:b)}
-        do {_ = try await receiver.reconcileWire(scope:b);XCTFail("invalid native drawing activated")} catch {}
-        let notes=try await receiver.listNotes();XCTAssertTrue(notes.isEmpty)
+        _ = try await receiver.reconcileWire(scope:b)
+        let notes=try await receiver.listNotes(),pending=try await receiver.pendingWireTransactions(scope:b)
+        XCTAssertTrue(notes.isEmpty);XCTAssertEqual(pending.map(\.reason),[.invalid])
+    }
+    func testInvalidReceivedTransactionIsShownAndDoesNotBlockUploads() async throws {
+        let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
+        let invalid=try await sender.assets.stage(data:Data("not a PencilKit drawing".utf8));_ = try await sender.assets.finalize(invalid)
+        var content=PageContent();content.drawingAssetHash=invalid.hash
+        _ = try await sender.createNote(title:"Malformed drawing",contents:[content])
+        _ = try await receiver.createNote(title:"Local work")
+        let (other,c)=try await boundStore();_ = try await other.createNote(title:"Independent")
+        for wire in try await sender.prepareWireOutbox(scope:a) {try await receiver.stageWire(wire,scope:b)}
+        for wire in try await other.prepareWireOutbox(scope:c) {try await receiver.stageWire(wire,scope:b)}
+        let service=CloudKitSyncService(store:receiver,scope:b)
+        try await service.activateReceived()
+        // Called directly, an invalid transaction must not throw in any iteration order.
+        let again=try await receiver.reconcileWire(scope:b);XCTAssertEqual(again,0)
+        let pending=try await receiver.pendingWireTransactions(scope:b);XCTAssertEqual(pending.map(\.reason),[.invalid])
+        let outgoing=try await service.prepareOutgoing();XCTAssertFalse(outgoing.isEmpty)
+        let notes=try await receiver.listNotes();XCTAssertEqual(Set(notes.map(\.title)),["Local work","Independent"])
     }
     func testStructuralNoteDeletionHonorsPageLease() async throws {
         let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
@@ -297,6 +315,48 @@ extension SyncTests {
         XCTAssertEqual(na.note.modifiedAt,nb.note.modifiedAt);XCTAssertEqual(na.note.createdAt,note.createdAt)
         XCTAssertEqual(na.pages.map(\.orderKey),[0,1,2]);XCTAssertEqual(nb.pages.map(\.orderKey),[0,1,2])
     }
+    func testConcurrentNoteOrderSettlesByLastWriterWithoutConflict() async throws {
+        let (a,sa)=try await boundStore(),(b,sb)=try await boundStore()
+        let first=try await a.createNote(title:"First"),second=try await a.createNote(title:"Second"),third=try await a.createNote(title:"Third")
+        let initial=try await a.prepareWireOutbox(scope:sa);try await deliver(initial,to:b,scope:sb)
+        for wire in initial {try await a.acknowledgeWire(wire,scope:sa,systemFields:Data())}
+        try await a.moveNote(id:third.id,onto:first.id);try await b.moveNote(id:third.id,onto:second.id)
+        let wa=try await a.prepareWireOutbox(scope:sa),wb=try await b.prepareWireOutbox(scope:sb)
+        try await deliver(wa.reversed(),to:b,scope:sb);try await deliver(wb,to:a,scope:sa)
+        let pa=try await a.pendingWireTransactions(scope:sa),pb=try await b.pendingWireTransactions(scope:sb)
+        let ca=try await a.unresolvedPageConflicts(),cb=try await b.unresolvedPageConflicts()
+        XCTAssertTrue(pa.isEmpty);XCTAssertTrue(pb.isEmpty);XCTAssertTrue(ca.isEmpty);XCTAssertTrue(cb.isEmpty)
+        let entity="note/"+third.id.uuidString+"/order",moves=try await a.journal().filter{$0.entity==entity && $0.bases.count>0}
+        XCTAssertEqual(moves.count,2)
+        let latest=try XCTUnwrap(moves.max{$0.createdAt==$1.createdAt ? $0.id.uuidString<$1.id.uuidString : $0.createdAt<$1.createdAt})
+        let expected=try JSONDecoder().decode(Int64.self,from:XCTUnwrap(latest.value))
+        let na=try await a.listNotes(),nb=try await b.listNotes()
+        XCTAssertEqual(na.map(\.id),nb.map(\.id));XCTAssertEqual(na.map(\.orderKey),nb.map(\.orderKey))
+        XCTAssertEqual(na.first{$0.id==third.id}?.orderKey,expected);XCTAssertEqual(nb.first{$0.id==third.id}?.orderKey,expected)
+    }
+    func testARenameTravelsToTheOtherDeviceAndTwoAtOnceWaitForADecision() async throws {
+        let (a,sa)=try await boundStore(),(b,sb)=try await boundStore()
+        let note=try await a.createNote(title:"file_741904CD"),other=try await a.createNote(title:"Other")
+        let initial=try await a.prepareWireOutbox(scope:sa);try await deliver(initial,to:b,scope:sb)
+        for wire in initial {try await a.acknowledgeWire(wire,scope:sa,systemFields:Data())}
+        // One device renames: the other takes the title and the time of the change.
+        try await a.rename(noteID:note.id,title:"Protokoll")
+        let first=try await a.prepareWireOutbox(scope:sa);try await deliver(first,to:b,scope:sb)
+        for wire in first {try await a.acknowledgeWire(wire,scope:sa,systemFields:Data())}
+        var na=try await a.listNotes(),nb=try await b.listNotes()
+        XCTAssertEqual(nb.map(\.title),na.map(\.title));XCTAssertEqual(nb.first{$0.id==note.id}?.title,"Protokoll")
+        XCTAssertEqual(nb.first{$0.id==note.id}?.modifiedAt,na.first{$0.id==note.id}?.modifiedAt)
+        var pending=try await b.pendingWireTransactions(scope:sb);XCTAssertTrue(pending.isEmpty)
+        // Both rename before they hear of each other. Neither title is dropped in silence: the transfer waits for a decision, as for every change of a note's structure.
+        try await a.rename(noteID:note.id,title:"Besprechung");try await b.rename(noteID:note.id,title:"Sitzung")
+        let wa=try await a.prepareWireOutbox(scope:sa),wb=try await b.prepareWireOutbox(scope:sb)
+        try await deliver(wa,to:b,scope:sb);try await deliver(wb,to:a,scope:sa)
+        pending=try await a.pendingWireTransactions(scope:sa)
+        XCTAssertEqual(pending.first?.reason,.conflict);XCTAssertTrue(pending.first?.entities.contains("note/"+note.id.uuidString+"/title") == true)
+        na=try await a.listNotes();nb=try await b.listNotes()
+        XCTAssertEqual(na.first{$0.id==note.id}?.title,"Besprechung");XCTAssertEqual(nb.first{$0.id==note.id}?.title,"Sitzung")
+        XCTAssertEqual(na.first{$0.id==other.id}?.title,"Other")
+    }
     func testForeignObservedRestoreBlocksReversedEditIngress() async throws {
         let (a,sa)=try await boundStore(),(b,sb)=try await boundStore(),(c,sc)=try await boundStore()
         let note=try await a.createNote(title:"Observed restore");try await a.trash(noteID:note.id)
@@ -330,8 +390,9 @@ extension SyncTests {
         let forged=CausalOperation(id:original.id,transactionID:original.transactionID,libraryID:original.libraryID,accountFingerprint:original.accountFingerprint,entity:original.entity,bases:original.bases,baseValueHash:original.baseValueHash,deviceID:original.deviceID,sequence:original.sequence,createdAt:original.createdAt,value:value,valueHash:AssetStore.hash(value),revisions:original.revisions,assets:original.assets)
         wires[index]=SyncWireRecord(id:wires[index].id,kind:.operation,bytes:try JSONEncoder().encode(forged))
         for wire in wires {try await receiver.stageWire(wire,scope:b)}
-        do {_ = try await receiver.reconcileWire(scope:b);XCTFail("mismatched immutable header intent accepted")} catch {}
-        let notes=try await receiver.listNotes();XCTAssertTrue(notes.isEmpty)
+        _ = try await receiver.reconcileWire(scope:b)
+        let notes=try await receiver.listNotes(),pending=try await receiver.pendingWireTransactions(scope:b)
+        XCTAssertTrue(notes.isEmpty);XCTAssertEqual(pending.map(\.reason),[.invalid],"What only the projection refuses is named as invalid too")
     }
     func testFontProjectLeaseBlocksRemoteGlyphState() async throws {
         let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
@@ -839,7 +900,8 @@ extension SyncTests {
             }
             let wires=try await sender.prepareWireOutbox(scope:a)
             for wire in wires {try await receiver.stageWire(wire,scope:b)}
-            do {_ = try await receiver.reconcileWire(scope:b);XCTFail("invalid "+kind+" activated")} catch {}
+            _ = try await receiver.reconcileWire(scope:b)
+            let pending=try await receiver.pendingWireTransactions(scope:b);XCTAssertEqual(pending.map(\.reason),[.invalid],kind)
             let operations=try await sender.journal(),invalid=operations.filter{$0.assets.contains(asset.hash)}
             for operation in invalid {let ack=try await receiver.record("ack-"+operation.id.uuidString);XCTAssertNil(ack)}
             let notes=try await receiver.listNotes(),fonts=await receiver.fontProjects()
@@ -1173,6 +1235,62 @@ extension SyncTests {
 }
 
 extension SyncTests {
+    func outgoingBatch(_ service:CloudKitSyncService,_ wires:[SyncWireRecord]) async throws -> [CKRecord] {
+        let pending=wires.map{CKSyncEngine.PendingRecordZoneChange.saveRecord(CKRecord.ID(recordName:$0.id,zoneID:CloudKitRecordCodec.zoneID))}
+        let batch=try await service.provide(pending:pending,filter:.all);return try XCTUnwrap(batch).recordsToSave
+    }
+    func testBootstrapOverTwoHundredOperationsIsFullyAcknowledged() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        for i in 0..<25 {_ = try await store.createNote(title:"N\(i)")}
+        let scope=try await store.bindAccountAfterConsent(fingerprint:String(repeating:"a",count:64),container:"iCloud.de.meetingbook.app",environment:"development",expected:store.syncScope(),engineID:UUID())
+        let journal=try await store.journal(),bootstrap=Dictionary(grouping:journal,by:\.transactionID).values.map(\.count).max() ?? 0
+        XCTAssertGreaterThan(bootstrap,200)
+        let service=CloudKitSyncService(store:store,scope:scope),wires=try await service.prepareOutgoing()
+        let first=try await outgoingBatch(service,wires);XCTAssertEqual(first.count,250)
+        try await service.saved(first)
+        let waiting=try await store.pendingOperations(scope:scope);XCTAssertFalse(waiting.isEmpty)
+        let sent=Set(first.map(\.recordID.recordName)),rest=try await outgoingBatch(service,wires.filter{!sent.contains($0.id)})
+        try await service.saved(rest)
+        let pending=try await store.pendingOperations(scope:scope);XCTAssertTrue(pending.isEmpty)
+    }
+    func testSavedEventAcknowledgesInOneTransaction() async throws {
+        let (store,scope)=try await boundStore();_ = try await store.createNote(title:"Atomic")
+        let service=CloudKitSyncService(store:store,scope:scope),wires=try await service.prepareOutgoing()
+        let records=try await outgoingBatch(service,wires);XCTAssertEqual(records.count,wires.count)
+        // Only the second receipt fails to insert, so a per-record commit would leave the first one behind.
+        try executeSyncFixtureSQL("CREATE TRIGGER fail_receipt BEFORE INSERT ON ZRECORD WHEN NEW.ZKIND='syncDelivery' AND (SELECT COUNT(*) FROM ZRECORD WHERE ZKIND='syncDelivery')>0 BEGIN SELECT RAISE(FAIL, 'injected receipt failure'); END",root:await store.root)
+        do {try await service.saved(records);XCTFail("Failed receipt accepted")} catch {}
+        let partial=try await store.records("syncDelivery");XCTAssertTrue(partial.isEmpty,"earlier receipts of the event were committed on their own")
+        try executeSyncFixtureSQL("DROP TRIGGER fail_receipt",root:await store.root)
+        try await service.saved(records)
+        let pending=try await store.pendingOperations(scope:scope);XCTAssertTrue(pending.isEmpty)
+        let codec=CloudKitRecordCodec()
+        for record in records where record.recordID.recordName.hasPrefix("operation-") {
+            let id=try XCTUnwrap(UUID(uuidString:String(record.recordID.recordName.dropFirst("operation-".count))))
+            let fields=try await store.acknowledgedSystemFields(operationID:id,scope:scope);XCTAssertEqual(fields,try codec.systemFields(record))
+        }
+    }
+    func testDeliveredAssetIsNotReadAgain() async throws {
+        let (store,scope)=try await boundStore()
+        let asset=try await store.assets.stage(data:PKDrawing().dataRepresentation());_ = try await store.assets.finalize(asset)
+        var content=PageContent();content.drawingAssetHash=asset.hash
+        _ = try await store.createNote(title:"Drawn",contents:[content]);let other=try await store.createNote(title:"Typed")
+        let service=CloudKitSyncService(store:store,scope:scope),wires=try await service.prepareOutgoing()
+        XCTAssertTrue(wires.contains{$0.id=="asset-"+asset.hash})
+        try await service.saved(try await outgoingBatch(service,wires))
+        let delivered=try await store.pendingOperations(scope:scope);XCTAssertTrue(delivered.isEmpty)
+        // A missing body can only stay unnoticed if nothing reads it.
+        try FileManager.default.removeItem(at:await store.root.appendingPathComponent("assets").appendingPathComponent(String(asset.hash.prefix(2))).appendingPathComponent(asset.hash+".blob"))
+        let page=try await store.openPage(id:other.pageIDs[0]);var edited=page.content;edited.style.ink="blue"
+        _ = try await store.commit(.init(pageID:page.id,expectedRevisionID:page.currentRevisionID,content:edited))
+        let next=try await service.prepareOutgoing();XCTAssertFalse(next.isEmpty);XCTAssertFalse(next.contains{$0.kind == .asset})
+        _ = try await store.reconcileWire(scope:scope);_ = try await store.pendingWireTransactions(scope:scope)
+        try await service.saved(try await outgoingBatch(service,next))
+        let pending=try await store.pendingOperations(scope:scope);XCTAssertTrue(pending.isEmpty)
+    }
+}
+
+extension SyncTests {
     func testInspectionFactoryOwnsCandidateWithoutActivatingOriginalRoot() async throws {
         let base=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let recovery=ColdRecoveryService(baseRoot:base)
@@ -1320,6 +1438,27 @@ extension SyncTests {
         XCTAssertEqual(state.issues[id]?.code,.quota)
         let pending=try await reopened.pendingWireRefetches(scope:scope);XCTAssertEqual(pending.map(\.id),[id])
     }
+    func testCleanRequestClearsItsStartingTransportIssueButNotADeletedZoneOrNewerFailure() async throws {
+        for code in [SyncTransportState.Code.offline,.rateLimited,.service,.quota,.invalidDelivery,.remoteDeletion] {
+            let (store,scope)=try await boundStore(),service=CloudKitSyncService(store:store,scope:scope)
+            try await store.setTransportIssue("transport",issue:.init(code:code,retryAfter:Date(timeIntervalSince1970:1)),scope:scope)
+            let before=try await store.transportState(scope:scope).issues["transport"]
+            try await service.settleTransport(since:before)
+            let after=try await store.transportState(scope:scope);XCTAssertEqual(after.issues["transport"]?.code,code == .remoteDeletion ? .remoteDeletion : nil,code.rawValue)
+        }
+        let (store,scope)=try await boundStore(),service=CloudKitSyncService(store:store,scope:scope)
+        try await service.transportFailed(CKError(.networkFailure),now:Date(timeIntervalSince1970:1))
+        let before=try await store.transportState(scope:scope).issues["transport"]
+        try await service.transportFailed(CKError(.networkFailure),now:Date(timeIntervalSince1970:2))
+        try await service.settleTransport(since:before)
+        let newer=try await store.transportState(scope:scope);XCTAssertEqual(newer.issues["transport"]?.code,.offline)
+        try await service.settleTransport(since:nil)
+        let unknown=try await store.transportState(scope:scope);XCTAssertEqual(unknown.issues["transport"]?.code,.offline)
+        let (deleted,deletedScope)=try await boundStore(),blocked=CloudKitSyncService(store:deleted,scope:deletedScope)
+        try await blocked.deletedZones([CloudKitRecordCodec.zoneID])
+        try await blocked.settleTransport(since:try await deleted.transportState(scope:deletedScope).issues["transport"])
+        let kept=try await deleted.transportState(scope:deletedScope);XCTAssertEqual(kept.issues["transport"]?.code,.remoteDeletion)
+    }
 }
 
 
@@ -1374,9 +1513,9 @@ extension SyncTests {
                 guard forgeHash,wire.kind == .operation else {return wire}
                 return SyncWireRecord(id:wire.id,kind:wire.kind,bytes:try forgedPriorHash(wire.bytes))
             }
-            do {try await deliver(incoming,to:receiver,scope:receivedScope);XCTFail("missing timestamp accepted; forged hash: \(forgeHash)")} catch {XCTAssertEqual(error as? NotebookError,.invalidModel)}
-            let notes=try await receiver.listNotes(),history=try await receiver.journal()
-            XCTAssertEqual(notes,originalNotes);XCTAssertEqual(history,originalHistory)
+            try await deliver(incoming,to:receiver,scope:receivedScope)
+            let notes=try await receiver.listNotes(),history=try await receiver.journal(),pending=try await receiver.pendingWireTransactions(scope:receivedScope)
+            XCTAssertEqual(notes,originalNotes);XCTAssertEqual(history,originalHistory);XCTAssertEqual(pending.map(\.reason),[.invalid])
         }
     }
     func testStoredAndPackagedNewNoteRejectForgedPriorHashWithoutTimestamp() async throws {
@@ -1460,5 +1599,28 @@ extension SyncTests {
         _ = try await store.commit(.init(pageID:page.id,expectedRevisionID:page.currentRevisionID,content:content),now:date)
         let events=try await store.journal().filter{$0.entity=="note/"+note.id.uuidString+"/timestamps"}
         XCTAssertEqual(events.count,2);XCTAssertEqual(events.last?.bases,[events[0].id]);XCTAssertEqual(events.last?.baseValueHash,events[0].valueHash)
+    }
+}
+
+extension SyncTests {
+    func testStyledPictureActivatesByteForByte() async throws {
+        let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
+        let baked=try PictureRotation.bake(BoardPNGTests.picture(),by:0,style:PictureRotationTests.framed)
+        let content=try await BoardPNGTests.page((baked.original,baked.preview),in:sender),note=try await sender.createNote(title:"Styled",contents:[content])
+        try await deliver(sender.prepareWireOutbox(scope:a),to:receiver,scope:b)
+        let pending=try await receiver.pendingWireTransactions(scope:b);XCTAssertTrue(pending.isEmpty,"\(pending.map(\.reason))")
+        let page=try await receiver.openPage(id:note.pages[0].id);XCTAssertEqual(page.content.images,content.images)
+        let original=try await receiver.assets.read(hash:content.images[0].assetHash),preview=try await receiver.assets.read(hash:content.images[0].previewAssetHash!)
+        XCTAssertEqual(original,baked.original);XCTAssertEqual(preview,baked.preview);XCTAssertEqual(PictureRotation.style(in:preview)?.look,PictureRotationTests.framed)
+    }
+    func testBoardPictureActivatesByteForByte() async throws {
+        let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
+        let board=try BoardPNGTests.fullBoard()
+        let content=try await BoardPNGTests.page(board,in:sender),note=try await sender.createNote(title:"Board",contents:[content])
+        try await deliver(sender.prepareWireOutbox(scope:a),to:receiver,scope:b)
+        let pending=try await receiver.pendingWireTransactions(scope:b);XCTAssertTrue(pending.isEmpty,"\(pending.map(\.reason))")
+        let page=try await receiver.openPage(id:note.pages[0].id);XCTAssertEqual(page.content.images,content.images)
+        let original=try await receiver.assets.read(hash:content.images[0].assetHash),preview=try await receiver.assets.read(hash:content.images[0].previewAssetHash!)
+        XCTAssertEqual(original,board.original);XCTAssertEqual(preview,board.preview)
     }
 }

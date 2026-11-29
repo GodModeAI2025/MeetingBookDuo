@@ -55,7 +55,7 @@ actor ExportService {
                 }
                 for (number,page) in request.pages.enumerated() {
                     try Task.checkCancellation();try page.content.validate()
-                    if request.format == .pdf,page.content.textBlocks.contains(where: { block in block.text.unicodeScalars.contains { !FontCoverage.required.contains($0.value) && ![9,10,13].contains($0.value) } }) {
+                    if request.format == .pdf,page.content.textBlocks.contains(where: { block in block.text.unicodeScalars.contains { !FontCoverage.required.contains($0.value) && ![9,10,13].contains($0.value) && !TextParagraph.marks.contains($0.value) } }) {
                         warnings.append(page.id.uuidString+": "+String(localized:"PDF copy and search may differ for emoji, combining marks and fallback scripts. Export TXT for the exact original Unicode text."))
                     }
                     if let text {
@@ -64,8 +64,8 @@ actor ExportService {
                         guard bytes.count<=2_000_000_000-outputBytes else { throw NotebookError.invalidAsset };outputBytes+=bytes.count
                         try text.write(contentsOf:bytes)
                     } else {
-                        try await checkResourceBudget(page.content)
-                        let rendered=try await Self.render(page.content,store:store,fonts:request.fonts,png:request.format == .png)
+                        let pixelLimit=try await imagePixelLimit(page.content)
+                        let rendered=try await Self.render(page.content,store:store,fonts:request.fonts,png:request.format == .png,imagePixelLimit:pixelLimit)
                         try Task.checkCancellation();timings.append(rendered.milliseconds);phaseTimings.append(rendered.timing)
                         warnings+=rendered.warnings.map{page.id.uuidString+": "+$0}
                         if let context {
@@ -99,15 +99,22 @@ actor ExportService {
     func remove(_ artifact: ExportArtifact) throws {
         if let directory=owned.removeValue(forKey:artifact.id) { try FileManager.default.removeItem(at:directory) }
     }
-    private func checkResourceBudget(_ content: PageContent) async throws {
+    /// The longest side a picture of this page may have in the export, or nil if the originals fit as they are.
+    /// All pictures of a page are decoded together, so together they stay below 40 million pixels. Above that each one is reduced instead of the whole note being refused.
+    private func imagePixelLimit(_ content: PageContent) async throws -> Int? {
         var pixels=0
-        for hash in Set(content.images.map(\.assetHash)) {
-            try Task.checkCancellation();let data=try await store.assets.read(hash:hash)
+        let damaged=await store.damagedAssets,hashes=Set(content.images.map(\.assetHash))
+        for hash in hashes {
+            try Task.checkCancellation()
+            // A picture the store reported as damaged is exported as a marked gap, not as a failure of the whole note.
+            let data: Data
+            do { data=try await store.assets.read(hash:hash) } catch { guard damaged.contains(hash) else { throw error };continue }
             guard let source=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
                   let p=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],let width=p[kCGImagePropertyPixelWidth] as? Int,let height=p[kCGImagePropertyPixelHeight] as? Int,
                   width>0,height>0,width<=40_000_000/height else { throw NotebookError.invalidAsset }
-            pixels+=width*height;guard pixels<=40_000_000 else { throw TransferError.pageTooLarge }
+            pixels+=width*height
         }
+        return pixels<=40_000_000 ? nil : Int((40_000_000/Double(hashes.count)).squareRoot())
     }
     private struct Pixels: Sendable { let width: Int;let height: Int;let bitsPerComponent: Int;let bitsPerPixel: Int;let bytesPerRow: Int;let bitmapInfo: UInt32;let colorSpace: String }
     private struct Rendered: Sendable { let data: Data;let pixels: Pixels?;let warnings: [String];let milliseconds: Double;let timing: ExportPageTiming }
@@ -119,8 +126,8 @@ actor ExportService {
         CGImageDestinationAddImage(destination,image,nil);guard CGImageDestinationFinalize(destination) else { throw NotebookError.invalidAsset }
         return output as Data
     }
-    @MainActor private static func render(_ content: PageContent,store: NotebookStore,fonts: [FontVersion],png: Bool) async throws -> Rendered {
-        let resources=try await PageRenderer.resources(for:content,store:store,originalImages:true,versions:fonts)
+    @MainActor private static func render(_ content: PageContent,store: NotebookStore,fonts: [FontVersion],png: Bool,imagePixelLimit: Int?) async throws -> Rendered {
+        let resources=try await PageRenderer.resources(for:content,store:store,originalImages:imagePixelLimit == nil,imagePixelLimit:imagePixelLimit,versions:fonts)
         try Task.checkCancellation()
         let permissionStart=ProcessInfo.processInfo.systemUptime
         if !png { try checkEmbedding(content,versions:resources.versions) }

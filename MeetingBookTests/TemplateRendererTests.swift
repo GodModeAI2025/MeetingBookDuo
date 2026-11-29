@@ -5,6 +5,22 @@ import MeetingBookCore
 @testable import MeetingBook
 
 final class TemplateRendererTests: XCTestCase {
+    // Build 32 on a German device: the template's text came in English, because it followed the region's language and not the one the app shows.
+    func testTheTemplateLanguageFollowsTheLanguageTheAppShows() {
+        XCTAssertEqual(TemplateChooser.language(["de"]),"de");XCTAssertEqual(TemplateChooser.language(["de-DE","en"]),"de")
+        XCTAssertEqual(TemplateChooser.language(["en"]),"en");XCTAssertEqual(TemplateChooser.language([]),"en")
+        XCTAssertEqual(TemplateChooser.language(),TemplateChooser.language(Bundle.main.preferredLocalizations),"by default the app's own language")
+    }
+    func testMarkedTemplatesStandFirstInTheOrderOfTheCatalogue() {
+        let all=["a","b","c","d"].map {TemplateChoice(id:$0,title:$0,category:"paper")}
+        let marked=TemplateChooser.toggled("a",in:TemplateChooser.toggled("c",in:""))
+        XCTAssertEqual(TemplateChooser.favoritesFirst(all,favorites:marked).map(\.id),["a","c","b","d"])
+        XCTAssertEqual(TemplateChooser.favoritesFirst(all,favorites:TemplateChooser.toggled("c",in:marked)).map(\.id),["a","b","c","d"],"A second tap takes the mark away")
+        XCTAssertEqual(TemplateChooser.favoritesFirst(all,favorites:"gone|b").map(\.id),["b","a","c","d"],"A mark for a template that no longer exists changes nothing")
+        XCTAssertEqual(TemplateChooser.favoritesFirst(all,favorites:"").map(\.id),["a","b","c","d"])
+        let withPaper=["a",TemplateChooser.bookPaper,"c"].map {TemplateChoice(id:$0,title:$0,category:"paper")}
+        XCTAssertEqual(TemplateChooser.favoritesFirst(withPaper,favorites:"c").map(\.id),[TemplateChooser.bookPaper,"c","a"],"The paper of the book stands before the marked ones")
+    }
     @MainActor func testMeasuredFontsFitStoredRegionsAndDrawnRules() throws {
         let catalog=try TemplateCatalog.builtIn()
         for fontID in ["bundled.caveat","bundled.gochi-hand","system"] {
@@ -30,6 +46,20 @@ final class TemplateRendererTests: XCTestCase {
                 XCTAssertEqual(image.size,CGSize(width:720,height:1000))
             }
         }
+    }
+    // On the iPhone Duo a page is shown at six tenths of its size. A field label stored at 16 pt has to come out at 11 pt or more there.
+    @MainActor func testPrintedLabelsAreDrawnLargerAndNeverLeaveTheirBox() throws {
+        let label=try XCTUnwrap(TemplateRenderer.labelSize("Messbar woran",in:CGSize(width:608,height:28),stored:16))
+        XCTAssertEqual(label,20);XCTAssertGreaterThanOrEqual(label*0.6,11)
+        XCTAssertEqual(TemplateRenderer.labelSize("#12",in:CGSize(width:100,height:18),stored:10),12.5)
+        // A long word in a narrow column grows only as far as its box allows; at the full enlargement it would run past it.
+        let word=try XCTUnwrap(TemplateRenderer.labelSize("Blutdruckmessung",in:CGSize(width:118,height:44),stored:15))
+        XCTAssertGreaterThanOrEqual(word,15);XCTAssertLessThan(word,18.75)
+        // Whatever fitted at its stored size still fits: the search passes through that size and continues below it as before.
+        let tight=try XCTUnwrap(TemplateRenderer.labelSize("Zwei Zeilen Text, die bei sechzehn Punkt genau in zwei Zeilen passen",in:CGSize(width:300,height:40),stored:16))
+        XCTAssertGreaterThanOrEqual(tight,16);XCTAssertLessThan(tight,20)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(TemplateRenderer.labelSize("Klein",in:CGSize(width:100,height:11),stored:8)),8)
+        XCTAssertNil(TemplateRenderer.labelSize("Passt nie",in:CGSize(width:100,height:4),stored:16))
     }
     @MainActor func testSourcePromptCycleLabelsRenderAtLargeSize() throws {
         let catalog=try TemplateCatalog.builtIn()

@@ -69,8 +69,9 @@ struct FontProjectEditor: View {
     @State private var erasing=false
     @State private var strokeActive=false
     @State private var group="uppercase"
-    @State private var advance=600.0
+    @State private var advance=180.0
     @State private var bearing=40.0
+    @State private var autoAdvance=true
     @State private var issues:[GlyphIssue]=[]
     @State private var error: String?
     @State private var status=""
@@ -79,6 +80,16 @@ struct FontProjectEditor: View {
     @State private var publication: UUID?
     let didCommit: @MainActor () -> Void
     init(store: NotebookStore,initial: FontProject,didCommit: @escaping @MainActor () -> Void = {}) { self.store=store;self.didCommit=didCommit;_project=State(initialValue:initial) }
+    // Capture units at emSize 300: GlyphCaptureMetrics.validate allows at most 2.4 em advance and 0.2 em bearing.
+    static let advanceRange=30.0...720.0,bearingRange=0.0...60.0
+    /// What publishing would reject about this character, in the reader's words. The character is saved anyway; the warning only comes early.
+    static func drawingIssue(_ drawing: PKDrawing,metrics: GlyphCaptureMetrics) -> String? {
+        do { _ = try PencilGlyphExtractor.outline(drawing:drawing,metrics:metrics);return nil }
+        catch let error as FontBuildError { return PersonalFontLabels.issue(String(describing:error)) }
+        catch { return nil }
+    }
+    // Until the width slider moves, the advance follows the ink plus the bearing on both sides.
+    static func fittedAdvance(_ drawing: PKDrawing,bearing: Double) -> Double { drawing.strokes.isEmpty ? 180 : min(advanceRange.upperBound,max(advanceRange.lowerBound,((drawing.bounds.width+2*bearing)/10).rounded()*10)) }
     var characters: [UInt32] {
         FontCoverage.required.sorted().filter { cp in
             switch group {
@@ -106,7 +117,7 @@ struct FontProjectEditor: View {
                 } }
                 Text("Draw \(String(UnicodeScalar(codePoint)!))").font(.title2)
                 Text("Baseline is the third guide. Capitals reach the first, lowercase the second. Descenders stay above the fourth.").font(.caption).foregroundStyle(.secondary)
-                GlyphBoard(drawing:$drawing,dirty:Binding(get:{edits.dirty},set:{if $0 {edits.changed()}}),active:$strokeActive,erasing:erasing).aspectRatio(1,contentMode:.fit).frame(maxWidth:520).background(paperAppearance.color).clipShape(RoundedRectangle(cornerRadius:12)).overlay(RoundedRectangle(cornerRadius:12).stroke(.quaternary)).disabled(saving)
+                GlyphBoard(drawing:$drawing,dirty:Binding(get:{edits.dirty},set:{if $0 {edits.changed()}}),active:$strokeActive,erasing:erasing).aspectRatio(1,contentMode:.fit).frame(maxWidth:520).background(Color(uiColor:PageRenderer.paperColor(paperAppearance.paper))).clipShape(RoundedRectangle(cornerRadius:12)).overlay(RoundedRectangle(cornerRadius:12).stroke(.quaternary)).disabled(saving)
                 HStack {
                     Toggle("Eraser",isOn:$erasing).toggleStyle(.button)
                     Button("Clear",role:.destructive) { drawing=PKDrawing();edits.changed() }.disabled(saving || strokeActive)
@@ -115,9 +126,9 @@ struct FontProjectEditor: View {
                 }
                 Button { emergencyExport() } label: { Label { Text("Export unsaved character") } icon: { AppSymbol.exportCharacter.image(in:personalSymbols) } }.disabled(saving || strokeActive || exportingEmergency)
                 DisclosureGroup("Character spacing") {
-                    Slider(value:Binding(get:{advance},set:{advance=$0;edits.changed()}),in:200...1500,step:10) { Text("Advance width") }
+                    Slider(value:Binding(get:{advance},set:{advance=$0;autoAdvance=false;edits.changed()}),in:Self.advanceRange,step:10) { Text("Advance width") }
                     Text("Advance: \(Int(advance))")
-                    Slider(value:Binding(get:{bearing},set:{bearing=$0;edits.changed()}),in:0...200,step:5) { Text("Left bearing") }
+                    Slider(value:Binding(get:{bearing},set:{bearing=$0;if autoAdvance {advance=Self.fittedAdvance(drawing,bearing:$0)};edits.changed()}),in:Self.bearingRange,step:5) { Text("Left bearing") }
                     Text("Left bearing: \(Int(bearing))")
                 }.disabled(saving || strokeActive)
                 HStack {
@@ -149,9 +160,11 @@ struct FontProjectEditor: View {
             Button("Discard unsaved character",role:.destructive) { buildTask?.cancel();dismiss() }
             Button("Cancel",role:.cancel) {}
         }
+        .onChange(of:drawing) { if autoAdvance {advance=Self.fittedAdvance(drawing,bearing:bearing)} }
+        .onReceive(NotificationCenter.default.publisher(for:UIScene.willDeactivateNotification)) {_ in Task {await saveGlyph()}}
         .onAppear {storageLease=store.protection.retain(remoteFonts:[project.id],blocksCollection:true)}
         .onDisappear {storageLease=nil}
-        .task { do {knownVersions=try await store.fontVersions()} catch {self.error=error.localizedDescription;return};for version in publishedVersions { do { try await PersonalFontService(assets:store.assets).register(version:version) } catch { self.error=error.localizedDescription } };await loadGlyph() }
+        .task { do {knownVersions=try await store.fontVersions()} catch {self.error=error.localizedDescription};for version in publishedVersions { do { try await PersonalFontService(assets:store.assets).register(version:version) } catch { self.error=error.localizedDescription } };await loadGlyph() }
         .sheet(item:$emergencyShare,onDismiss:finishEmergencyShare) { item in ShareFiles(urls:item.urls,onComplete:finishEmergencyShare) }
         .onDisappear { buildTask?.cancel();emergencyTask?.cancel();finishEmergencyShare() }
     }
@@ -171,10 +184,11 @@ struct FontProjectEditor: View {
             let data: PKDrawing
             if let hash=project.glyphAssetHashes[codePoint] { data=try PKDrawing(data:await store.assets.read(hash:hash)) } else { data=PKDrawing() }
             drawing=data;loaded=codePoint;glyphBaseHash=project.glyphAssetHashes[codePoint];glyphBaseMetrics=project.glyphMetrics[codePoint]
-            advance=project.glyphMetrics[codePoint]?.advanceWidth ?? 600
             bearing=project.glyphMetrics[codePoint]?.leftBearing ?? 40
+            advance=project.glyphMetrics[codePoint]?.advanceWidth ?? Self.fittedAdvance(data,bearing:bearing)
+            autoAdvance=project.glyphMetrics[codePoint].map {$0.advanceWidth==Self.fittedAdvance(data,bearing:$0.leftBearing)} ?? true
             edits.reset()
-        } catch { self.error=error.localizedDescription }
+        } catch { codePoint=loaded;self.error=error.localizedDescription }
     }
     private func emergencyExport() {
         guard !saving,!strokeActive,!exportingEmergency else { return }
@@ -208,9 +222,11 @@ struct FontProjectEditor: View {
             project=try await store.saveFontGlyph(projectID:project.id,codePoint:cp,expectedHash:expectedHash,expectedMetrics:expectedMetrics,hash:hash,metrics:metrics);didCommit()
             glyphBaseHash=hash;glyphBaseMetrics=metrics
             edits.saved(generation:savedGeneration)
+            // Publishing would reject strokes outside the valid area. Saying so now saves a round trip; the drawing is kept either way.
+            error=metrics.flatMap { bytes == nil ? nil : Self.drawingIssue(drawing,metrics:$0) }
             status=dirty ? "" : String(localized:"Character saved locally")
 
-        } catch NotebookError.revisionConflict { self.error=String(localized:"This character changed in another window. Your unsaved drawing is still here. Keep this project open to preserve it, or explicitly discard it before reopening the saved character.") } catch { self.error=error.localizedDescription }
+        } catch NotebookError.revisionConflict { self.error=String(localized:"This character changed in another window. Your unsaved drawing is still here. Keep this project open to preserve it, or explicitly discard it before reopening the saved character.") } catch let error as FontBuildError { self.error=PersonalFontLabels.issue(String(describing:error)) } catch { self.error=error.localizedDescription }
     }
     private func publish() {
         buildTask=Task {
@@ -244,7 +260,8 @@ private struct GlyphBoard: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIView(context: Context) -> GlyphBoardView { let view=GlyphBoardView();view.canvas.delegate=context.coordinator;return view }
     func updateUIView(_ view: GlyphBoardView,context: Context) {
-        view.backgroundColor=context.environment.paperAppearance.uiColor
+        // The board feeds a font: black on light paper, also in a dark book.
+        view.backgroundColor=PageRenderer.paperColor(context.environment.paperAppearance.paper)
         view.overrideUserInterfaceStyle = .light
         context.coordinator.parent=self
         if view.canvas.drawing.dataRepresentation() != drawing.dataRepresentation() { context.coordinator.updating=true;view.canvas.drawing=drawing;context.coordinator.updating=false }
@@ -277,6 +294,9 @@ private final class GlyphGuides: UIView {
         guard let c=UIGraphicsGetCurrentContext() else { return }
         c.setStrokeColor(UIColor.gray.cgColor);c.setLineWidth(1)
         for y in [90.0,150,300,375] { c.move(to:CGPoint(x:20,y:y));c.addLine(to:CGPoint(x:380,y:y));c.strokePath() }
+        // Above this pale line a stroke falls outside the character and is refused when publishing.
+        c.setStrokeColor(UIColor.gray.withAlphaComponent(0.4).cgColor);c.setLineDash(phase:0,lengths:[4,4])
+        c.move(to:CGPoint(x:20,y:45));c.addLine(to:CGPoint(x:380,y:45));c.strokePath()
     }
 }
 

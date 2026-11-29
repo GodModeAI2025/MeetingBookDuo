@@ -24,6 +24,18 @@
 				<string>de.meetingbook.notebookpkg</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -34,7 +46,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.3</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -47,11 +59,21 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>4</string>
+	<string>38</string>
 	<key>MeetingBookCloudKitContainer</key>
 	<string>$(MEETINGBOOK_CLOUDKIT_CONTAINER)</string>
 	<key>MeetingBookCloudKitEnvironment</key>
 	<string>$(MEETINGBOOK_CLOUDKIT_ENVIRONMENT)</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>When you search your calendar or fill a planner with your appointments, MeetingBook reads them on this device. It never changes your calendar.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>When you search your contacts to write a name, number or address on a page, MeetingBook reads them on this device. It never changes your contacts.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>MeetingBook searches your photos on this device while you search in “Insert from sources”, so you can put them on a page. It never changes your library.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>When you search your reminders to put them on a page as a checklist, or fill a planner with them, MeetingBook reads them on this device. It never changes your reminders.</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
@@ -85,6 +107,16 @@
 					<string>notebookpkg</string>
 				</array>
 			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>MeetingBook item being moved</string>
+			<key>UTTypeIdentifier</key>
+			<string>de.meetingbook.dragged-id</string>
 		</dict>
 	</array>
 </dict>

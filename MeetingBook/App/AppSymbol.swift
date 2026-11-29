@@ -56,7 +56,7 @@ enum AppSymbol: String, CaseIterable, Identifiable, Codable, Sendable {
         case .save: "Save locally"
         case .importImage: "Import image"
         case .delete: "Delete"
-        case .library: "Your notebook"
+        case .library: "Index"
         case .newNote: "New note"
         case .search: "Search"
         case .fontStudio: "Font Studio"
