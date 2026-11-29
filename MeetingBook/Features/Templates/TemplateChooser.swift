@@ -65,11 +65,14 @@ struct TemplateChooser: View {
                     VStack(alignment:.leading,spacing:8) {
                         Text("Pages from your calendar").font(.headline)
                         Text("Filled with your appointments and due reminders when you add them.").font(.caption).foregroundStyle(.secondary)
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 300 : 155),spacing:20)],spacing:24) {
-                            ForEach(calendarChoices) { choice in
-                                NavigationLink { detail(choice,fill:true) } label: { TemplateCard(catalog:catalog,choice:choice,selected:false,language:Self.language()) }.buttonStyle(.plain).accessibilityIdentifier("template.calendar."+choice.id)
+                        // One row of buttons, not cards: the book's own paper below stays on the first screen of the small outer display.
+                        ScrollView(.horizontal) {
+                            HStack(spacing:12) {
+                                ForEach(calendarChoices) { choice in
+                                    NavigationLink { detail(choice,fill:true) } label: { Label(choice.title,systemImage:"calendar").frame(minHeight:44) }.buttonStyle(.bordered).accessibilityIdentifier("template.calendar."+choice.id)
+                                }
                             }
-                        }
+                        }.scrollIndicators(.hidden)
                     }.padding([.horizontal,.top])
                 }
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 300 : 155),spacing:20)],spacing:24) {

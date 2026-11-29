@@ -1921,7 +1921,9 @@ extension EditorUITests {
         createNote(app,title:"Calendar "+UUID().uuidString)
         openEditorPageMenu(app,"editor.pageActions");app.buttons["Insert page"].tap()
         // No search: the day plan from the calendar is on the first screen of the chooser.
-        let card=app.buttons["template.calendar.planner.day_1"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),"The calendar pages stand first");card.tap()
+        let card=app.buttons["template.calendar.planner.day_1"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),"The calendar pages stand first")
+        XCTAssertTrue(app.buttons["template.meetingbook.lined"].firstMatch.isHittable,"The book's paper stays on the first screen")
+        card.tap()
         let toggle=app.switches["template.fillEvents"].firstMatch
         for _ in 0..<8 where !toggle.waitForExistence(timeout:2) || !toggle.isHittable { app.swipeUp() }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == '1'"),object:toggle)],timeout:5),.completed,"Already on")
