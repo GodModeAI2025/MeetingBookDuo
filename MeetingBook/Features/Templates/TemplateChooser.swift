@@ -5,6 +5,9 @@ struct TemplateChoice: Identifiable {
     let id: String
     let title: String
     let category: String
+    /// A planner of the calendar category: the same template, opened with its switches for appointments and reminders on.
+    var fill=false
+    var key: String { fill ? "calendar."+id : id }
 }
 
 struct TemplateChooser: View {
@@ -29,7 +32,7 @@ struct TemplateChooser: View {
         guard let catalog else { return [] }
         let language=Self.language()
         // The paper of the book is named after its ruling, and as paper: the catalogue has a squared template of its own, and two cards of one name would not tell them apart.
-        let all=catalog.entries.map { TemplateChoice(id:$0.id,title:$0.id == Self.bookPaper ? String(localized:ruling == "grid" ? "Grid paper" : ruling == "dots" ? "Dotted paper" : "Lined paper") : $0.title(locale:language),category:$0.category) } + (catalog.presets+catalog.specialistNotebooks).map { TemplateChoice(id:$0.id,title:$0.title[language] ?? $0.id,category:"collections") }
+        let all=catalog.entries.map { TemplateChoice(id:$0.id,title:$0.id == Self.bookPaper ? String(localized:ruling == "grid" ? "Grid paper" : ruling == "dots" ? "Dotted paper" : "Lined paper") : $0.title(locale:language),category:$0.category) } + (catalog.presets+catalog.specialistNotebooks).map { TemplateChoice(id:$0.id,title:$0.title[language] ?? $0.id,category:"collections") } + calendarChoices
         return Self.favoritesFirst(all.filter { choice in
             (category == "all" || category == choice.category || category == "favorites" && favorites.split(separator:"|").contains(Substring(choice.id)) || category == "recent" && recents.split(separator:"|").contains(Substring(choice.id))) && (query.isEmpty || (choice.title+" "+choice.category+" "+Bundle.main.localizedString(forKey:choice.category,value:choice.category,table:nil)+" "+choice.id).range(of:query,options:[.caseInsensitive,.diacriticInsensitive]) != nil)
         },favorites:favorites)
@@ -45,10 +48,12 @@ struct TemplateChooser: View {
         let marked=Set(marked(favorites)),others=choices.filter{$0.id != bookPaper}
         return choices.filter{$0.id == bookPaper}+others.filter{marked.contains($0.id)}+others.filter{!marked.contains($0.id)}
     }
+    /// The category of the planners that fill themselves from the calendar.
+    nonisolated static let calendarCategory="fromCalendar"
     var calendarChoices: [TemplateChoice] {
         guard let catalog else { return [] }
         let language=Self.language()
-        return TemplateCatalog.fillablePlanners.compactMap { id in catalog.entries.first{$0.id==id}.map { TemplateChoice(id:id,title:$0.title(locale:language),category:$0.category) } }
+        return TemplateCatalog.fillablePlanners.compactMap { id in catalog.entries.first{$0.id==id}.map { TemplateChoice(id:id,title:String(localized:"\($0.title(locale:language)) with appointments"),category:Self.calendarCategory,fill:true) } }
     }
     @ViewBuilder private func detail(_ choice: TemplateChoice,fill: Bool) -> some View {
         if let catalog { TemplateDetail(store:store,catalog:catalog,choice:choice,fillFromCalendar:fill) { plan,defaults in
@@ -60,32 +65,17 @@ struct TemplateChooser: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                // The planners that fill themselves from the calendar stand first, so pages with the reader's appointments need no search through the catalogue.
-                if category == "all",query.isEmpty,!calendarChoices.isEmpty {
-                    VStack(alignment:.leading,spacing:8) {
-                        Text("Pages from your calendar").font(.headline)
-                        Text("Filled with your appointments and due reminders when you add them.").font(.caption).foregroundStyle(.secondary)
-                        // One row of buttons, not cards: the book's own paper below stays on the first screen of the small outer display.
-                        ScrollView(.horizontal) {
-                            HStack(spacing:12) {
-                                ForEach(calendarChoices) { choice in
-                                    NavigationLink { detail(choice,fill:true) } label: { Label(choice.title,systemImage:"calendar").frame(minHeight:44) }.buttonStyle(.bordered).accessibilityIdentifier("template.calendar."+choice.id)
-                                }
-                            }
-                        }.scrollIndicators(.hidden)
-                    }.padding([.horizontal,.top])
-                }
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:typeSize.isAccessibilitySize ? 300 : 155),spacing:20)],spacing:24) {
-                    ForEach(choices) { choice in
-                        NavigationLink { detail(choice,fill:false) } label: {
-                            TemplateCard(catalog:catalog,choice:choice,selected:selectedID==choice.id,language:Self.language())
-                        }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { selectedID=choice.id }).accessibilityIdentifier("template."+choice.id)
+                    ForEach(choices,id:\.key) { choice in
+                        NavigationLink { detail(choice,fill:choice.fill) } label: {
+                            TemplateCard(catalog:catalog,choice:choice,selected:selectedID==choice.key,language:Self.language())
+                        }.buttonStyle(.plain).simultaneousGesture(TapGesture().onEnded { selectedID=choice.key }).accessibilityIdentifier("template."+choice.key)
                         // The star stands on the card, so a template is marked where it is chosen and not only on its own page.
                         .overlay(alignment:.topTrailing) {
                             let marked=Self.marked(favorites).contains(choice.id)
                             Button { withAnimation { favorites=Self.toggled(choice.id,in:favorites) } } label: {
                                 AppSymbol.favorite.image(in:personalSymbols,selected:marked).foregroundStyle(marked ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)).frame(width:44,height:44).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityLabel(Text("Favorite")).accessibilityValue(Text(choice.title)).accessibilityAddTraits(marked ? .isSelected : []).accessibilityIdentifier("template.favorite."+choice.id)
+                            }.buttonStyle(.plain).accessibilityLabel(Text("Favorite")).accessibilityValue(Text(choice.title)).accessibilityAddTraits(marked ? .isSelected : []).accessibilityIdentifier("template.favorite."+choice.key)
                         }
                     }
                 }.padding()
@@ -97,8 +87,8 @@ struct TemplateChooser: View {
             .safeAreaInset(edge:.top) {
                 Picker("Category",selection:$category) {
                     Text("All templates").tag("all");Text("Favorites").tag("favorites");Text("Recent").tag("recent")
-                    ForEach(Array(Set((catalog?.entries.map(\.category) ?? [])+["collections"])).sorted(),id:\.self) { Text(LocalizedStringKey($0)).tag($0) }
-                }.pickerStyle(.menu).padding(8).frame(maxWidth:.infinity).background(paperAppearance.color)
+                    ForEach(Array(Set((catalog?.entries.map(\.category) ?? [])+["collections",Self.calendarCategory])).sorted(),id:\.self) { Text(LocalizedStringKey($0)).tag($0) }
+                }.pickerStyle(.menu).accessibilityIdentifier("template.category").padding(8).frame(maxWidth:.infinity).background(paperAppearance.color)
             }
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } } }
             .task { do { catalog=try TemplateCatalog.builtIn() } catch { query=error.localizedDescription } }

@@ -1912,7 +1912,7 @@ extension EditorUITests {
         let review=app.textViews.matching(NSPredicate(format:"value BEGINSWITH '9:00 AM'")).firstMatch
         XCTAssertTrue(review.waitForExistence(timeout:10),"The appointment is on the page")
     }
-    @MainActor func testPagesFromTheCalendarStandFirstAndStartFilled() {
+    @MainActor func testTheCalendarCategoryHoldsPlannersThatStartFilled() {
         XCUIDevice.shared.orientation = .portrait
         let app=XCUIApplication()
         app.launchArguments=["-AppleLanguages","(en)","-AppleLocale","en_US","-startup","last"]
@@ -1920,9 +1920,12 @@ extension EditorUITests {
         app.launch();openBookIfNeeded(app)
         createNote(app,title:"Calendar "+UUID().uuidString)
         openEditorPageMenu(app,"editor.pageActions");app.buttons["Insert page"].tap()
-        // No search: the day plan from the calendar is on the first screen of the chooser.
-        let card=app.buttons["template.calendar.planner.day_1"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),"The calendar pages stand first")
-        XCTAssertTrue(app.buttons["template.meetingbook.lined"].firstMatch.isHittable,"The book's paper stays on the first screen")
+        XCTAssertTrue(app.buttons["template.meetingbook.lined"].firstMatch.waitForExistence(timeout:10),"The book's paper stands first")
+        // The planners that fill themselves are templates of a category of their own.
+        let category=app.descendants(matching:.any)["template.category"].firstMatch;XCTAssertTrue(category.waitForExistence(timeout:10));category.tap()
+        let calendar=app.descendants(matching:.any).matching(NSPredicate(format:"label == 'From your calendar'")).firstMatch;XCTAssertTrue(calendar.waitForExistence(timeout:5));calendar.tap()
+        let card=app.buttons["template.calendar.planner.day_1"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),"The day plan is in the category")
+        XCTAssertFalse(app.buttons["template.meetingbook.lined"].exists,"Only the calendar templates")
         card.tap()
         let toggle=app.switches["template.fillEvents"].firstMatch
         for _ in 0..<8 where !toggle.waitForExistence(timeout:2) || !toggle.isHittable { app.swipeUp() }

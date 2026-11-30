@@ -7586,34 +7586,34 @@
         }
       }
     },
-    "Pages from your calendar": {
+    "fromCalendar": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seiten aus deinem Kalender"
+            "value": "Aus deinem Kalender"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pages from your calendar"
+            "value": "From your calendar"
           }
         }
       }
     },
-    "Filled with your appointments and due reminders when you add them.": {
+    "%@ with appointments": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beim Einfügen mit deinen Terminen und fälligen Erinnerungen gefüllt."
+            "value": "%@ mit Terminen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Filled with your appointments and due reminders when you add them."
+            "value": "%@ with appointments"
           }
         }
       }
