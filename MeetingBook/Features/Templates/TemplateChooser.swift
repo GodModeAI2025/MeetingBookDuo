@@ -88,7 +88,7 @@ struct TemplateChooser: View {
                 Picker("Category",selection:$category) {
                     Text("All templates").tag("all");Text("Favorites").tag("favorites");Text("Recent").tag("recent")
                     ForEach(Array(Set((catalog?.entries.map(\.category) ?? [])+["collections",Self.calendarCategory])).sorted(),id:\.self) { Text(LocalizedStringKey($0)).tag($0) }
-                }.pickerStyle(.menu).accessibilityIdentifier("template.category").padding(8).frame(maxWidth:.infinity).background(paperAppearance.color)
+                }.pickerStyle(.menu).accessibilityIdentifier("chooser.category").padding(8).frame(maxWidth:.infinity).background(paperAppearance.color)
             }
             .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cancel") { dismiss() } } }
             .task { do { catalog=try TemplateCatalog.builtIn() } catch { query=error.localizedDescription } }

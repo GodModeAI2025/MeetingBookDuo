@@ -59,7 +59,7 @@
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>42</string>
+	<string>43</string>
 	<key>MeetingBookCloudKitContainer</key>
 	<string>$(MEETINGBOOK_CLOUDKIT_CONTAINER)</string>
 	<key>MeetingBookCloudKitEnvironment</key>
