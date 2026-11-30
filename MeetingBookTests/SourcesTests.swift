@@ -1151,6 +1151,40 @@ extension SourcesTests {
     }
     private func at(_ day: Int,_ hour: Int,_ minute: Int=0,in zone: Calendar?=nil) -> Date { (zone ?? calendar).date(from:DateComponents(year:2026,month:11,day:day,hour:hour,minute:minute))! }
     private func extra(_ pages: [PageContent]) -> String { pages.filter { $0.template.definitionID == "meetingbook.lined" }.flatMap(\.textBlocks).map(\.text).joined(separator:"\n") }
+    func testTheToDoListTakesOneOpenReminderPerRowTheEarliestFirst() throws {
+        let todo=try plan(PlannerFill.todo) { $0.locale="de" }
+        let reminders=[SourceReminder(id:"1",title:"Milch kaufen"),SourceReminder(id:"2",title:"Steuer",due:at(20,0)),SourceReminder(id:"3",title:"Arzt",due:at(18,9),timed:true)]
+        let filled=try PlannerFill.list(todo,reminders:reminders,defaults:TextDefaults(fontSize:30,fontCatalogID:"bundled.caveat"),versions:[],calendar:calendar,locale:Locale(identifier:"de_DE"))
+        XCTAssertEqual(filled.count,todo.count)
+        XCTAssertEqual(cell(filled,"Aufgabe · #1"),"Arzt");XCTAssertEqual(cell(filled,"Bis · #1"),"18.11.")
+        XCTAssertEqual(cell(filled,"Aufgabe · #2"),"Steuer");XCTAssertEqual(cell(filled,"Bis · #2"),"20.11.")
+        XCTAssertEqual(cell(filled,"Aufgabe · #3"),"Milch kaufen");XCTAssertEqual(cell(filled,"Bis · #3"),"","Without a date the column stays empty")
+        XCTAssertEqual(cell(filled,"Aufgabe · #4"),"")
+    }
+    func testTheListsOfAPlanFillOneAfterTheOther() throws {
+        let todo=try plan(PlannerFill.todo) { $0.locale="de";$0.count=3 }
+        let one=try plan(PlannerFill.todo) { $0.locale="de" }
+        XCTAssertEqual(todo.count,one.count*3)
+        let reminders=(1...10).map { SourceReminder(id:"\($0)",title:"Punkt \($0)",due:at(1,0).addingTimeInterval(Double($0)*86400)) }
+        let filled=try PlannerFill.list(todo,reminders:reminders,defaults:TextDefaults(fontSize:30,fontCatalogID:"bundled.caveat"),versions:[],calendar:calendar,locale:Locale(identifier:"de_DE"))
+        XCTAssertEqual(filled.count,todo.count,"Three lists hold ten reminders")
+        XCTAssertEqual(cell(filled,"Aufgabe · #1",nth:1),"Punkt 9","The second list goes on where the first ends")
+        XCTAssertEqual(cell(filled,"Bis · #2",nth:1),"11.11.")
+        XCTAssertEqual(cell(filled,"Aufgabe · #1",nth:2),"","The third list stays empty")
+    }
+    func testMoreRemindersThanRowsGoOnAnotherToDoPage() throws {
+        let todo=try plan(PlannerFill.todo) { $0.locale="de" }
+        let rows=todo.flatMap(\.template.writingRegions).filter { $0.label?.hasPrefix("Aufgabe · #") == true }.count
+        XCTAssertGreaterThan(rows,0)
+        let reminders=(1...rows+2).map { SourceReminder(id:"\($0)",title:"Punkt \($0)",due:at(1,0).addingTimeInterval(Double($0)*86400)) }
+        let filled=try PlannerFill.list(todo,reminders:reminders,defaults:TextDefaults(fontSize:30,fontCatalogID:"bundled.caveat"),versions:[],calendar:calendar,locale:Locale(identifier:"de_DE"))
+        XCTAssertEqual(filled.count,todo.count*2,"One more copy of the same list")
+        XCTAssertEqual(filled.last?.template.definitionID,PlannerFill.todo)
+        XCTAssertEqual(cell(filled,"Aufgabe · #1",nth:1),"Punkt \(rows+1)")
+        XCTAssertEqual(cell(filled,"Aufgabe · #2",nth:1),"Punkt \(rows+2)")
+        XCTAssertEqual(cell(filled,"Aufgabe · #3",nth:1),"")
+        XCTAssertEqual(try PlannerFill.list(todo,reminders:[],defaults:TextDefaults(fontCatalogID:"bundled.caveat"),versions:[],calendar:calendar,locale:Locale(identifier:"de_DE")).count,todo.count,"No reminders, the list stays as it is")
+    }
     func testAnAppointmentLandsInTheRowOfItsHourInTheBooksHand() async throws {
         let day=try plan("planner.day_1") { $0.year=2026;$0.month=11;$0.day=16 }
         let filled=try await fill(day,[SourceEvent(id:"call@1",title:"Call",start:at(16,9),end:at(16,10,30))])

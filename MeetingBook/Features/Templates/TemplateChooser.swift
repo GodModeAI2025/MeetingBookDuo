@@ -53,7 +53,7 @@ struct TemplateChooser: View {
     var calendarChoices: [TemplateChoice] {
         guard let catalog else { return [] }
         let language=Self.language()
-        return TemplateCatalog.fillablePlanners.compactMap { id in catalog.entries.first{$0.id==id}.map { TemplateChoice(id:id,title:String(localized:"\($0.title(locale:language)) with appointments"),category:Self.calendarCategory,fill:true) } }
+        return (TemplateCatalog.fillablePlanners+[PlannerFill.todo]).compactMap { id in catalog.entries.first{$0.id==id}.map { TemplateChoice(id:id,title:id == PlannerFill.todo ? String(localized:"\($0.title(locale:language)) with reminders") : String(localized:"\($0.title(locale:language)) with appointments"),category:Self.calendarCategory,fill:true) } }
     }
     @ViewBuilder private func detail(_ choice: TemplateChoice,fill: Bool) -> some View {
         if let catalog { TemplateDetail(store:store,catalog:catalog,choice:choice,fillFromCalendar:fill) { plan,defaults in
@@ -252,11 +252,15 @@ struct TemplateDetail: View {
                     Toggle("Fill in appointments",isOn:$fillEvents).accessibilityIdentifier("template.fillEvents").onChange(of:fillEvents) { _,on in if on { Task { await allow(.calendar) } } }
                     // The week schedule has no task cells: every reminder would go on the extra page.
                     if choice.id != "planner.week_2" { Toggle("Fill in due reminders",isOn:$fillReminders).accessibilityIdentifier("template.fillReminders").onChange(of:fillReminders) { _,on in if on { Task { await allow(.reminders) } } } }
-                    if let refused {
-                        Text(refusal(refused)).foregroundStyle(.secondary).accessibilityIdentifier("template.fillRefused")
-                        if SourceSearch.shared.access[refused] != .restricted { Button("Open Settings") { if let url=URL(string:UIApplication.openSettingsURLString) { openURL(url) } } }
-                    }
+                    refusedNote
                     Text(choice.id == "planner.week_2" ? "Your appointments are filled in when you use the template. Later changes in the calendar do not change the pages." : "Your appointments and reminders are filled in when you use the template. Later changes do not change the pages.").font(.caption)
+                }
+            }
+            if choice.id == PlannerFill.todo {
+                Section("Reminders") {
+                    Toggle("Fill in open reminders",isOn:$fillReminders).accessibilityIdentifier("template.fillReminders").onChange(of:fillReminders) { _,on in if on { Task { await allow(.reminders) } } }
+                    refusedNote
+                    Text("Your open reminders are filled in when you use the template. Later changes do not change the pages.").font(.caption)
                 }
             }
             Section { Button("Generate preview") { generate() }.disabled(busy || inserting || !fontsReady);Text("Up to 5,000 pages. Nothing is added until you use this template.").font(.caption) }
@@ -278,6 +282,7 @@ struct TemplateDetail: View {
             if fields.contains("year") { let today=TemplateConfiguration(today:Date());configuration.year=today.year;configuration.month=today.month;if fields.contains("day") { configuration.day=today.day } }
             configuration.locale=TemplateChooser.language()
             if fillFromCalendar,TemplateCatalog.fillablePlanners.contains(choice.id),!fillEvents { fillEvents=true;fillReminders=choice.id != "planner.week_2" }
+            if fillFromCalendar,choice.id == PlannerFill.todo { fillReminders=true }
             defaults=await store.preferences().textDefaults ?? TextDefaults();let fonts=await TemplateRenderer.registeredFonts(store);fontProjects=fonts.projects;versions=fonts.versions
             fontsReady=true;configuration.textSize=defaults.fontSize;generate();if let message=fonts.error { error=message }
         }
@@ -300,6 +305,12 @@ struct TemplateDetail: View {
         let work=Task.detached { try catalog.instantiate(id:id,configuration:config) };generation=work
         Task { do { let output=try await work.value;guard epoch==token else { return };plan=output;previewIndex=0;busy=false;render() } catch { guard epoch==token else { return };busy=false;if !(error is CancellationError) { self.error=error.localizedDescription } } }
     }
+    @ViewBuilder private var refusedNote: some View {
+        if let refused {
+            Text(refusal(refused)).foregroundStyle(.secondary).accessibilityIdentifier("template.fillRefused")
+            if SourceSearch.shared.access[refused] != .restricted { Button("Open Settings") { if let url=URL(string:UIApplication.openSettingsURLString) { openURL(url) } } }
+        }
+    }
     /// Turns a switch back off where MeetingBook may not read its source, and says so.
     @discardableResult private func allow(_ source: Source) async -> Bool {
         guard await PlannerFill.refused([source],in:SourceSearch.shared) == nil else { refuse(source);return false }
@@ -314,6 +325,10 @@ struct TemplateDetail: View {
     private func filled(_ pages: [PageContent],_ selectedDefaults: TextDefaults) async throws -> [PageContent]? {
         let search=SourceSearch.shared
         // The text of the page in the template's language, with the device's region and clock.
+        if choice.id == PlannerFill.todo {
+            guard let filled=try await PlannerFill.list(pages,asking:search,defaults:selectedDefaults,versions:versions,calendar:SourceSearch.gregorian,locale:SourceText.locale(language:configuration.locale,device:.current)) else { refuse(.reminders);error=refusal(.reminders);return nil }
+            return filled
+        }
         guard let filled=try await PlannerFill.fill(pages,asking:search,events:fillEvents,reminders:fillReminders,defaults:selectedDefaults,versions:versions,calendar:SourceSearch.gregorian,locale:SourceText.locale(language:configuration.locale,device:.current),now:Date()) else {
             // Said again at the top as well: the Calendar section may be scrolled out of sight while the toolbar button is tapped.
             let source: Source=fillEvents && search.access[.calendar]?.canRead != true ? .calendar : .reminders
@@ -334,6 +349,8 @@ struct TemplateDetail: View {
 /// Writes the appointments and due reminders of a planner's days into its cells, once, as ordinary text in the font, size and ink of `defaults`.
 /// What a cell cannot show whole is listed in full on lined pages headed "More appointments" right after its copy. No event id stays on a page, so a later change in the calendar changes nothing there.
 @MainActor enum PlannerFill {
+    /// The to-do list that fills itself with the open reminders.
+    static let todo="journal.todo"
     struct TooManyPages: LocalizedError { var errorDescription: String? { String(localized:"Too many pages. Choose a shorter period.") } }
     private struct Item { var id: String,text: String,whole: Bool }
     /// Asks iOS where it has not asked yet and answers the first of `sources` MeetingBook may not read.
@@ -350,6 +367,69 @@ struct TemplateDetail: View {
         if remind { reminders=try await readers.reminders() }
         if wanted { events={ try await readers.events(in:$0) } }
         return try await fill(pages,events:events,reminders:reminders,defaults:defaults,versions:versions,calendar:calendar,locale:locale,now:now)
+    }
+    /// Asks for the reminders as `fill` does, then writes the open ones into the rows of the to-do list. Nil where they may not be read.
+    static func list(_ pages: [PageContent],asking search: SourceSearch,defaults: TextDefaults,versions: [FontVersion],calendar: Calendar,locale: Locale) async throws -> [PageContent]? {
+        guard await refused([.reminders],in:search) == nil else { return nil }
+        return try list(pages,reminders:try await search.readers.reminders(),defaults:defaults,versions:versions,calendar:calendar,locale:locale)
+    }
+    /// One open reminder per row, the earliest due first and those without a date last: its title under "Task", its day under "By". The lists of the plan fill one after the other; more reminders than they hold go on further lists.
+    /// A list may cover several pages: with more than three columns its table breaks into two, and the "By" column can stand on the next page.
+    static func list(_ pages: [PageContent],reminders: [SourceReminder],defaults: TextDefaults,versions: [FontVersion],calendar: Calendar,locale: Locale) throws -> [PageContent] {
+        var queue=reminders.sorted { SourceSearch.order($0,calendar)<SourceSearch.order($1,calendar) }[...]
+        let day=Date.FormatStyle(locale:locale,calendar:calendar,timeZone:calendar.timeZone).day(.twoDigits).month(.twoDigits)
+        typealias Cell=(page: Int,region: WritingRegion)
+        // The cells of each list in page order, the column named in the template's language. Every copy numbers its rows from 1 again, so a row that does not count up starts the next list.
+        func lists(_ pages: [PageContent],_ names: Set<String>) -> [[Int:Cell]] {
+            var result: [[Int:Cell]]=[],current: [Int:Cell]=[:],previous=0
+            for (page,content) in pages.enumerated() {
+                for region in content.template.writingRegions {
+                    guard let label=region.label,let mark=label.range(of:" · #",options:.backwards),let row=Int(label[mark.upperBound...]),names.contains(String(label[..<mark.lowerBound])) else { continue }
+                    if row<=previous,!current.isEmpty { result.append(current);current=[:] }
+                    current[row]=(page,region);previous=row
+                }
+            }
+            if !current.isEmpty { result.append(current) }
+            return result
+        }
+        func fill(_ pages: [PageContent]) throws -> [PageContent] {
+            var copy=pages
+            let tasks=lists(pages,["Aufgabe","Task"]),dates=lists(pages,["Bis","By"])
+            for (index,list) in tasks.enumerated() {
+                for row in list.keys.sorted() {
+                    guard let reminder=queue.popFirst(),let task=list[row] else { break }
+                    try write(reminder.title,in:task.region,on:&copy[task.page],defaults:defaults,versions:versions)
+                    if let due=reminder.due,dates.indices.contains(index),let date=dates[index][row] { try write(due.formatted(day),in:date.region,on:&copy[date.page],defaults:defaults,versions:versions) }
+                }
+            }
+            for page in copy { try page.validate() }
+            return copy
+        }
+        let count=lists(pages,["Aufgabe","Task"]).count
+        // A list without task rows would never empty the queue.
+        guard count>0 else { return pages }
+        var output=try fill(pages)
+        let one=Array(pages.prefix(max(1,pages.count/count)))
+        while !queue.isEmpty {
+            output += try fill(one)
+            guard output.count<=5000 else { throw TooManyPages() }
+        }
+        return output
+    }
+    /// Writes one line into a region in the book's hand, cut short with "…" where it does not fit.
+    private static func write(_ text: String,in region: WritingRegion,on page: inout PageContent,defaults: TextDefaults,versions: [FontVersion]) throws {
+        var block=TextBlock(text:"",frame:region.frame,zIndex:page.textBlocks.count,fontVersionID:defaults.fontVersionID)
+        block.fontSize=defaults.fontSize;block.ink=defaults.ink;block.fontCatalogID=defaults.fontCatalogID;block.writingRegionID=region.id;block.baselineIndex=0
+        let content=page
+        func fits(_ text: String) -> Bool { var b=block;b.text=text;return (try? TextBlockView.paginate(block:b,content:content,versions:versions).count) == 1 }
+        var written=text
+        if !fits(text) {
+            let characters=Array(text);var short=0,long=characters.count-1
+            while short<long { let mid=(short+long+1)/2;if fits(String(characters.prefix(mid))+"…") { short=mid } else { long=mid-1 } }
+            written=short>0 ? String(characters.prefix(short))+"…" : ""
+        }
+        guard !written.isEmpty else { return }
+        block.text=written;page.textBlocks.append(block)
     }
     /// `events` is asked once per copy, for the days of that copy; `reminders` are the open ones, nil when they are not wanted. Days and times count in `calendar`.
     static func fill(_ pages: [PageContent],events: (@MainActor (DateInterval) async throws -> [SourceEvent])?,reminders: [SourceReminder]?,defaults: TextDefaults,versions: [FontVersion],calendar: Calendar,locale: Locale,now: Date) async throws -> [PageContent] {

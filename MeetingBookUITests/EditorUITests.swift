@@ -1923,7 +1923,7 @@ extension EditorUITests {
         XCTAssertTrue(app.buttons["template.meetingbook.lined"].firstMatch.waitForExistence(timeout:10),"The book's paper stands first")
         // The planners that fill themselves are templates of a category of their own.
         let category=app.descendants(matching:.any)["template.category"].firstMatch;XCTAssertTrue(category.waitForExistence(timeout:10));category.tap()
-        let calendar=app.descendants(matching:.any).matching(NSPredicate(format:"label == 'From your calendar'")).firstMatch;XCTAssertTrue(calendar.waitForExistence(timeout:5));calendar.tap()
+        let calendar=app.descendants(matching:.any).matching(NSPredicate(format:"label == 'From calendar & reminders'")).firstMatch;XCTAssertTrue(calendar.waitForExistence(timeout:5));calendar.tap()
         let card=app.buttons["template.calendar.planner.day_1"].firstMatch;XCTAssertTrue(card.waitForExistence(timeout:10),"The day plan is in the category")
         XCTAssertFalse(app.buttons["template.meetingbook.lined"].exists,"Only the calendar templates")
         card.tap()
@@ -1934,6 +1934,28 @@ extension EditorUITests {
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:use)],timeout:20),.completed)
         use.tap();XCTAssertTrue(app.buttons["editor.mode"].waitForExistence(timeout:15))
         XCTAssertTrue(app.textViews.matching(NSPredicate(format:"value BEGINSWITH '9:00 AM'")).firstMatch.waitForExistence(timeout:10),"The appointment is on the page")
+    }
+    @MainActor func testAToDoListFromTheCategoryHoldsTheOpenReminders() {
+        XCUIDevice.shared.orientation = .portrait
+        let app=XCUIApplication()
+        app.launchArguments=["-AppleLanguages","(en)","-AppleLocale","en_US","-startup","last"]
+        app.launchEnvironment=["MEETINGBOOK_TEST_LIBRARY":UUID().uuidString,"MEETINGBOOK_SOURCES_FIXTURE":"allowed"]
+        app.launch();openBookIfNeeded(app)
+        createNote(app,title:"Reminders "+UUID().uuidString)
+        openEditorPageMenu(app,"editor.pageActions");app.buttons["Insert page"].tap()
+        let category=app.descendants(matching:.any)["template.category"].firstMatch;XCTAssertTrue(category.waitForExistence(timeout:10));category.tap()
+        let calendar=app.descendants(matching:.any).matching(NSPredicate(format:"label == 'From calendar & reminders'")).firstMatch;XCTAssertTrue(calendar.waitForExistence(timeout:5));calendar.tap()
+        let card=app.buttons["template.calendar.journal.todo"].firstMatch
+        for _ in 0..<6 where !card.waitForExistence(timeout:2) || !card.isHittable { app.swipeUp() }
+        card.tap()
+        let toggle=app.switches["template.fillReminders"].firstMatch
+        for _ in 0..<8 where !toggle.waitForExistence(timeout:2) || !toggle.isHittable { app.swipeUp() }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == '1'"),object:toggle)],timeout:5),.completed,"Already on")
+        let use=app.buttons["Use template"];for _ in 0..<8 where !use.waitForExistence(timeout:2) { app.swipeDown() }
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"enabled == true"),object:use)],timeout:20),.completed)
+        use.tap();XCTAssertTrue(app.buttons["editor.mode"].waitForExistence(timeout:15))
+        // The earliest due stands in the first row.
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format:"value BEGINSWITH 'Pay the invoice'")).firstMatch.waitForExistence(timeout:10),"The reminder is on the page")
     }
     @MainActor func testARefusedCalendarTurnsTheSwitchBackOff() {
         let (app,toggle)=dayPlanWithAppointments("denied")

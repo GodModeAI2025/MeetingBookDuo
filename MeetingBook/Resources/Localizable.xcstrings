@@ -7591,13 +7591,61 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus deinem Kalender"
+            "value": "Aus Kalender & Erinnerungen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "From your calendar"
+            "value": "From calendar & reminders"
+          }
+        }
+      }
+    },
+    "%@ with reminders": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ mit Erinnerungen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ with reminders"
+          }
+        }
+      }
+    },
+    "Fill in open reminders": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offene Erinnerungen eintragen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fill in open reminders"
+          }
+        }
+      }
+    },
+    "Your open reminders are filled in when you use the template. Later changes do not change the pages.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine offenen Erinnerungen werden beim Verwenden der Vorlage eingetragen. Spätere Änderungen ändern die Seiten nicht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your open reminders are filled in when you use the template. Later changes do not change the pages."
           }
         }
       }
