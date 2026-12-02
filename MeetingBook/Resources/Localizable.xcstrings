@@ -1195,56 +1195,6 @@
         }
       }
     },
-    "Clean expired local data": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abgelaufene lokale Daten bereinigen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clean expired local data"
-          }
-        }
-      }
-    },
-    "Cleanup checked expired local data. Protected data was kept.": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abgelaufene lokale Daten wurden geprüft. Geschützte Daten bleiben erhalten."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleanup checked expired local data. Protected data was kept."
-          }
-        }
-      }
-    },
-    "Cleanup removes expired, unreferenced local payloads. Protected recovery, pending sync, open work and backups are kept.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Bereinigung entfernt abgelaufene, nicht mehr benötigte lokale Inhalte. Geschützte Wiederherstellungspunkte, ausstehende Synchronisierung, offene Arbeiten und Backups bleiben erhalten."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cleanup removes expired, unreferenced local payloads. Protected recovery, pending sync, open work and backups are kept."
-          }
-        }
-      }
-    },
     "Clear": {
       "extractionState": "stale",
       "localizations": {
@@ -2315,23 +2265,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Favorites"
-          }
-        }
-      }
-    },
-    "Finish asset imports and close Font Studio, then try cleanup again.": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schließe laufende Importe und das Schriftstudio ab und starte die Bereinigung erneut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Finish asset imports and close Font Studio, then try cleanup again."
           }
         }
       }
@@ -3725,23 +3658,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Local saves work independently of iCloud. Sync is not a separate backup."
-          }
-        }
-      }
-    },
-    "Local storage": {
-      "extractionState": "stale",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lokaler Speicher"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Local storage"
           }
         }
       }

@@ -28,7 +28,6 @@ struct RecoveryView: View {
     @State private var error: String?
     @State private var scope="note"
     @State private var format="pdf"
-    @State private var retentionMessage: String?
     @State private var completed=0
     @State private var total=0
     var body: some View {
@@ -72,16 +71,6 @@ struct RecoveryView: View {
                         Button("Replace library",role:.destructive) { perform { try await restore(preview,policy:.replace) } }
                         Button("Discard preview",role:.cancel) { perform { try await importer?.discard(preview);self.preview=nil } }
                     }
-                }.disabled(busy)
-                Section("Local storage") {
-                    Text("Cleanup removes expired, unreferenced local payloads. Protected recovery, pending sync, open work and backups are kept.").font(.caption)
-                    Button("Clean expired local data") { perform {
-                        guard let store=library.store else {return}
-                        let result=try await store.collectRetention()
-                        retentionMessage=result.deferred ? String(localized:"Finish asset imports and close Font Studio, then try cleanup again.") : String(localized:"Cleanup checked expired local data. Protected data was kept.")
-                        try await library.reload()
-                    } }
-                    if let retentionMessage {Text(retentionMessage)}
                 }.disabled(busy)
                 if !backups.isEmpty { Section("Safety backups") { ForEach(backups) { backup in Button(backup.createdAt.formatted(date:.abbreviated,time:.shortened)) { perform { if let preview {try await importer?.discard(preview)};preview=try await importer?.inspectImport(url:backup.url,sizePolicy:.large) } }
                     // Every merge or replace leaves a full copy of the library here. Nothing removes one except this.
