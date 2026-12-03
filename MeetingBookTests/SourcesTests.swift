@@ -360,6 +360,11 @@ import MeetingBookCore
         search.photos=[a,b]
         do { try await search.insertPhotos { _,_ in throw NotebookError.revisionConflict };XCTFail("went on over a page that changed") } catch {}
         XCTAssertEqual(search.photos,[a,b])
+        // A picture counted before such a failure stays counted for the alert that follows.
+        search.reset();search.photos=[a,b]
+        do { try await search.insertPhotos { photo,_ in if name(photo) == "a" { throw SourcePhotoUnavailable() };throw NotebookError.revisionConflict };XCTFail("went on over a page that changed") } catch {}
+        XCTAssertEqual(search.missing,1,"A later failure does not lose the count");XCTAssertEqual(search.photos,[b])
+        search.reset();XCTAssertEqual(search.missing,0,"An emptied draft misses nothing")
         // Whatever keeps a picked item from loading reads as a picture that is not to be had.
         do { _=try await SourcesSheet.pictureData(.picked(NSItemProvider()));XCTFail("an empty item gave a picture") } catch { XCTAssertTrue(error is SourcePhotoUnavailable,"\(error)") }
     }

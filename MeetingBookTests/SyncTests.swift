@@ -250,6 +250,32 @@ extension SyncTests {
         for wire in wires {try await store.stageWire(wire,scope:scope)}
         _ = try await store.reconcileWire(scope:scope)
     }
+    // A device that cleaned an old trashed note away refused its restore, and with it every later transaction of the sender.
+    func testANoteRestoredAfterItsCleanUpArrivesAsACopyAndLaterEditsFollow() async throws {
+        let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
+        func send() async throws {
+            let wires=try await sender.prepareWireOutbox(scope:a);try await deliver(wires,to:receiver,scope:b)
+            for wire in wires {try await sender.acknowledgeWire(wire,scope:a,systemFields:Data())}
+        }
+        let staged=try await sender.assets.stage(data:PKDrawing().dataRepresentation()),hash=try await sender.assets.finalize(staged)
+        var drawn=PageContent();drawn.drawingAssetHash=hash
+        var typed=PageContent();typed.textBlocks=[TextBlock(text:"Old minutes")]
+        let note=try await sender.createNote(title:"Old",contents:[typed,drawn])
+        try await sender.setBookmark(pageID:note.pages[1].id,value:true)
+        try await send()
+        try await sender.trash(noteID:note.note.id,now:Date().addingTimeInterval(-31*86400));try await send()
+        _ = try await receiver.collectRetention(now:Date().addingTimeInterval(32*86400))
+        let cleaned=try await receiver.records("expiredNote");XCTAssertEqual(cleaned.count,1)
+        let copied=try await sender.restore(noteID:note.note.id);XCTAssertTrue(copied)
+        let all=try await sender.listNotes(includeDeleted:true),copy=try XCTUnwrap(all.first{$0.id != note.note.id})
+        XCTAssertNotNil(all.first{$0.id==note.note.id}?.deletedAt,"the trashed note stays");XCTAssertTrue(Set(copy.pageIDs).isDisjoint(with:note.note.pageIDs))
+        try await send()
+        try await sender.rename(noteID:copy.id,title:"Old again");try await send()
+        let pending=try await receiver.pendingWireTransactions(scope:b);XCTAssertTrue(pending.isEmpty,"\(pending.map(\.reason))")
+        let arrived=try await receiver.openNote(id:copy.id);XCTAssertEqual(arrived.note.title,"Old again")
+        XCTAssertEqual(arrived.pages.map(\.content),[typed,drawn]);XCTAssertEqual(arrived.pages.map(\.bookmark),[false,true])
+        let order=try await receiver.latestBookmarkedPageID();XCTAssertEqual(order,copy.pageIDs[1])
+    }
     func testInvalidNativeDrawingCannotActivate() async throws {
         let (sender,a)=try await boundStore(),(receiver,b)=try await boundStore()
         let invalid=try await sender.assets.stage(data:Data("not a PencilKit drawing".utf8));_ = try await sender.assets.finalize(invalid)

@@ -219,6 +219,56 @@ extension EditorSessionTests {
         catch {XCTAssertEqual(error as? NotebookError,.invalidAsset)}
         XCTAssertTrue(session.pendingAssetWrites.isEmpty)
     }
+    // Text typed while a picture file is written went into the undo step of the picture: one undo took both.
+    func testTextTypedWhileAPictureIsWrittenIsAnUndoStepOfItsOwn() async throws {
+        enum Work: CaseIterable { case photo,turn,board }
+        for work in Work.allCases {
+            let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+            var content=PageContent();content.prepareForEditing();content.textBlocks=[TextBlock(text:"A")]
+            let note=try await store.createNote(title:"Typing",contents:[content]),session=EditorSession(store:store,snapshot:note),page=session.activePageID
+            let png=try BoardPNGTests.picture(width:300,height:200)
+            func write() { var typed=session.activeContent;typed.textBlocks[0].text="AB";session.setDraft(typed,pageID:page) }
+            if work == .turn {try await session.importImage(png)}
+            let before=session.activeContent.images
+            switch work {
+            case .photo:
+                try await session.importImage(completingAssetToken:session.beginAssetWrite(pageID:page)) {write();return png}
+            case .turn:
+                let id=try XCTUnwrap(before.first).id,turn=Task {try await session.rotateImage(id,by:90)}
+                await Task.yield();XCTAssertTrue(session.hasCurrentAssetWrites,"The turn is under way")
+                write();_=try await turn.value
+            case .board:
+                write();try await session.insertBoard();try await session.closeBoard()
+            }
+            XCTAssertNotEqual(session.activeContent.images,before,"\(work)");XCTAssertEqual(session.activeContent.textBlocks.map(\.text),["AB"],"\(work)")
+            try await session.undo()
+            XCTAssertEqual(session.activeContent.images,before,"\(work)");XCTAssertEqual(session.activeContent.textBlocks.map(\.text),["AB"],"\(work): the picture alone goes")
+            try await session.undo()
+            XCTAssertEqual(session.activeContent.images,before,"\(work)");XCTAssertEqual(session.activeContent.textBlocks.map(\.text),["A"],"\(work): the typing is the step before")
+            XCTAssertTrue(session.pendingAssetWrites.isEmpty,"\(work)")
+        }
+    }
+    // Typing past a full block while a photo was imported saved the whole block on its page: the last rows lay beyond it, cut off.
+    func testTextTypedPastAFullBlockDuringAPictureImportGoesOnToANewPage() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        var content=PageContent();content.prepareForEditing();let region=content.template.writingRegions[0]
+        var block=TextBlock(text:"Start",frame:region.frame);block.writingRegionID=region.id;block.baselineIndex=0;content.textBlocks=[block]
+        let note=try await store.createNote(title:"Overflow",contents:[content]),session=EditorSession(store:store,snapshot:note),page=session.activePageID
+        await session.loadFonts()
+        let typed=String(repeating:"Eine Zeile e\u{301}\n",count:80),png=try BoardPNGTests.picture(width:300,height:200)
+        try await session.importImage(completingAssetToken:session.beginAssetWrite(pageID:page)) {
+            var draft=session.activeContent;draft.textBlocks[0].text=typed;session.setDraft(draft,pageID:page);return png
+        }
+        XCTAssertGreaterThan(session.snapshot.pages.count,1,"the overflow has a page of its own")
+        XCTAssertEqual(Array(session.snapshot.pages.flatMap(\.content.textBlocks).map(\.text).joined().utf8),Array(typed.utf8))
+        let first=try XCTUnwrap(session.snapshot.pages.first{$0.id==page}?.content)
+        XCTAssertEqual(first.images.count,1)
+        // A full block ending in a newline paginates to itself and an empty continuation; what counts is that its whole text fits.
+        for block in first.textBlocks {XCTAssertEqual(try TextBlockView.paginate(block:block,content:first,versions:[]).first?.text,block.text,"no row beyond the block")}
+        try await session.undo();XCTAssertGreaterThan(session.snapshot.pages.count,1);XCTAssertTrue(session.snapshot.pages.allSatisfy{$0.content.images.isEmpty},"the picture alone goes")
+        try await session.undo();XCTAssertEqual(session.snapshot.pages.map(\.content),note.pages.map(\.content),"the typing is the step before")
+        XCTAssertTrue(session.pendingAssetWrites.isEmpty)
+    }
     func testPhotoHandoffReleasesLeaseOnNilErrorAndCancellation() async throws {
         let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let note=try await store.createNote(title:"Photo cleanup",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
@@ -427,6 +477,19 @@ extension EditorSessionTests {
         let done=try await format.value,after=try XCTUnwrap(session.activeContent.images.first)
         XCTAssertEqual(done?.hash,after.assetHash);XCTAssertEqual(after.frame.width,before.frame.width+24,"The soft shadow has its room")
         try await session.undo();XCTAssertEqual(session.activeContent.images.first,before,"The move stays a step of undo of its own")
+    }
+    // A photo being imported holds the page's files for a moment. A look chosen meanwhile was refused with "Saving".
+    func testALookChosenWhileAnotherPictureIsWrittenWaitsForIt() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Look during an import",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        try await session.importImage(try BoardPNGTests.picture(width:300,height:200))
+        let before=try XCTUnwrap(session.activeContent.images.first),token=session.beginAssetWrite(pageID:session.activePageID)
+        let format=Task {try await session.formatImage(before.id,style:PictureStyle(shadow:.soft))}
+        // The look reaches its wait while the other file still holds its lease.
+        await Task.yield()
+        session.endAssetWrite(token)
+        _=try await format.value
+        XCTAssertEqual(session.activeContent.images.first?.frame.width ?? 0,before.frame.width+24,"The look is on the picture")
     }
 }
 

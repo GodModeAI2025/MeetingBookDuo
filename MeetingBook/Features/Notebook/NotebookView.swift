@@ -92,7 +92,8 @@ struct NotebookView: View {
             // Only the trashed note leaves the book; its session must not reopen it from the trash list.
             run { if let draft=sessions[hit.note.id] { try await draft.leave() };try await library.store?.trash(noteID:hit.note.id);sessions.removeValue(forKey:hit.note.id);if session?.snapshot.note.id == hit.note.id {selection=nil;session=nil;indexIsPresented=true};try await library.reload();await search() }
         },onRestore:{ hit in
-            run { try await library.store?.restore(noteID:hit.note.id);try await library.reload();await search() }
+            // A note that comes back as a copy leaves the trash entry behind; the copy is shown among the notes.
+            run { if try await library.store?.restore(noteID:hit.note.id) == true {scope="notes"};try await library.reload();await search() }
         },onMove:{ id,target in
             run { try await library.store?.moveNote(id:id,onto:target);try await library.reload();await search() }
         },onRename:{ id,title in renamedTitle=title;renaming=id

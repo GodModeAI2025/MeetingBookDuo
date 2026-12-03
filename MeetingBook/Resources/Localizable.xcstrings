@@ -4379,22 +4379,6 @@
         }
       }
     },
-    "Only retained content is offered. Pruned ancestry cannot be restored.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nur noch gespeicherte Inhalte werden angeboten. Bereinigte Vorgängerversionen können nicht wiederhergestellt werden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Only retained content is offered. Pruned ancestry cannot be restored."
-          }
-        }
-      }
-    },
     "Only saved sessions are eligible. Undo and Redo will be cleared explicitly; saved revisions and recovery copies remain available.": {
       "localizations": {
         "de": {

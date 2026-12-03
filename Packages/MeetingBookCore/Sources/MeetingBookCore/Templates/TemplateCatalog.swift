@@ -105,8 +105,8 @@ public struct TemplateCatalog: Codable, Sendable {
             for v in selected {
                 let name=entry.title(locale:configuration.locale)
                 var variantTitle=v.title.replacingOccurrences(of:"Tag 1",with:"Tag \(index+1)").replacingOccurrences(of:"Day 1",with:"Day \(index+1)")
-                if id=="journal.gratitude_day",v.id=="compact",configuration.count-index>1 {
-                    variantTitle=(configuration.locale=="de" ? "Tage " : "Days ")+"\(index+1)–\(min(index+2,configuration.count))"
+                if id=="journal.gratitude_day",v.id=="compact" {
+                    variantTitle=configuration.count-index>1 ? (configuration.locale=="de" ? "Tage " : "Days ")+"\(index+1)–\(min(index+2,configuration.count))" : (configuration.locale=="de" ? "Tag " : "Day ")+"\(index+1)"
                 }
                 let title=variantTitle.hasPrefix(name) ? variantTitle:name+" · "+variantTitle
                 var layout=TemplateLayout(id:id,title:configuration.count>1 ? title+" · #\(index+1)":title,variant:v.id,config:configuration)

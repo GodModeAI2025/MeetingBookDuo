@@ -89,14 +89,16 @@ enum PictureRotation {
         let upright=try quarter(image,(4-at/90_000)%4),original=try carried?.png ?? (marked == 0 && Self.style(in:png) == nil ? png : BoardPNG.cleanPNG(upright))
         // Pixels of the original for a point of the page: the frame holds the picture at `from` and the old shadow around it.
         let old=bounds(size,degrees:Double(from)/1000),inner=frame.map { min(($0.width-2*padFrom)/old.width,($0.height-2*padFrom)/old.height) } ?? 1,unit=inner>0 ? 1/inner : 1
+        // A line needs a pixel for a point: a small picture shown large is drawn larger than its original, up to `shownEdge`.
+        let grow: Double=look.stroke == nil ? 1 : max(1,1/Double(unit))
         // The original keeps its full resolution; the turned picture gets the bytes left, at the original's bytes per pixel and, where that falls short, at those it measured.
         // Room is kept for the marker, the `mbSt` chunk at its longest and the head of each `mbRf` chunk.
         let room=Double(assetLimit-original.count-28-styleLimit-12*(original.count/BoardPNG.chunkLimit+1))
         guard room>0 else { throw Refusal.tooLarge }
         let edge=Double(shownEdge),turnedBox=bounds(size,degrees:Double(angle)/1000),pad=look.padding*unit
-        let box=CGSize(width:turnedBox.width+2*pad,height:turnedBox.height+2*pad),shown=box.width*box.height*pow(edge/max(box.width,box.height,edge),2)
-        var resampled=try turn(upright,degrees:Double(angle)/1000,style:look,unit:unit,limit:min(Double(pixelLimit),shown,room*Double(image.width*image.height)/Double(source.count))),turned=try BoardPNG.cleanPNG(resampled)
-        if Double(turned.count)>room { resampled=try turn(upright,degrees:Double(angle)/1000,style:look,unit:unit,limit:Double(resampled.width*resampled.height)*room/Double(turned.count)*0.9);turned=try BoardPNG.cleanPNG(resampled) }
+        let box=CGSize(width:turnedBox.width+2*pad,height:turnedBox.height+2*pad),shown=box.width*box.height*pow(min(grow,edge/Double(max(box.width,box.height))),2)
+        var resampled=try turn(upright,degrees:Double(angle)/1000,style:look,unit:unit,limit:min(Double(pixelLimit),shown,room*Double(image.width*image.height)/Double(source.count)),grow:grow),turned=try BoardPNG.cleanPNG(resampled)
+        if Double(turned.count)>room { resampled=try turn(upright,degrees:Double(angle)/1000,style:look,unit:unit,limit:Double(resampled.width*resampled.height)*room/Double(turned.count)*0.9,grow:grow);turned=try BoardPNG.cleanPNG(resampled) }
         // Not the stored frame where frame() shrinks the box to fit the page: the picture is then shown narrower than drawn, and frame width over bw says by how much.
         var stored=look;stored.ow=upright.width;stored.oh=upright.height;if frame != nil,inner>0 { stored.bw=(Double(box.width)/unit*8).rounded()/8 }
         return Baked(original:try write(png:turned,angle:angle,style:stored,original:original),preview:try write(png:preview(resampled).map(BoardPNG.cleanPNG) ?? turned,angle:angle,style:stored),
@@ -124,11 +126,11 @@ enum PictureRotation {
               space:space,bitmapInfo:image.bitmapInfo,provider:provider,decode:nil,shouldInterpolate:false,intent:image.renderingIntent) else { throw NotebookError.invalidAsset }
         return result
     }
-    /// A free angle, resampled once into the bounding box with clear corners, scaled down where the box would pass `limit` pixels.
+    /// A free angle, resampled once into the bounding box with clear corners, scaled down where the box would pass `limit` pixels and up to `grow` times where that says so.
     /// A look is drawn as the board draws an image: clipped to its corners, the frame line inside the edge, faded, and the shadow in room of its own around it. `unit` is pixels of `image` for a point.
-    static func turn(_ image: CGImage,degrees: Double,style: PictureStyle=PictureStyle(),unit: Double=1,limit: Double=Double(pixelLimit)) throws -> CGImage {
+    static func turn(_ image: CGImage,degrees: Double,style: PictureStyle=PictureStyle(),unit: Double=1,limit: Double=Double(pixelLimit),grow: Double=1) throws -> CGImage {
         let pad=style.padding*unit,turned=bounds(CGSize(width:image.width,height:image.height),degrees:degrees),box=CGSize(width:turned.width+2*pad,height:turned.height+2*pad)
-        let scale=min(1,(limit/(box.width*box.height)).squareRoot()),width=max(1,Int((box.width*scale).rounded(.down))),height=max(1,Int((box.height*scale).rounded(.down)))
+        let scale=min(grow,(limit/(box.width*box.height)).squareRoot()),width=max(1,Int((box.width*scale).rounded(.down))),height=max(1,Int((box.height*scale).rounded(.down)))
         let space=image.colorSpace?.model == .rgb ? image.colorSpace! : CGColorSpace(name:CGColorSpace.sRGB)!
         guard let context=CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:0,space:space,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { throw NotebookError.invalidAsset }
         let picture=CGRect(x:-Double(image.width)/2,y:-Double(image.height)/2,width:Double(image.width),height:Double(image.height))

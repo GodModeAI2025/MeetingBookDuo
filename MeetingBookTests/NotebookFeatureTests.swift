@@ -1660,7 +1660,7 @@ extension NotebookFeatureTests {
 }
 
 extension NotebookFeatureTests {
-    func testTitleSearchListsANoteOnceAndTrashOmitsExpiredNotes() async throws {
+    func testTitleSearchListsANoteOnceAndTrashKeepsOldNotes() async throws {
         let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
         let planner=try await store.createNote(title:"Planer 2027",contents:[PageContent(),PageContent(),PageContent()])
         var text=PageContent();text.textBlocks=[TextBlock(text:"Der Plan steht")]
@@ -1670,7 +1670,9 @@ extension NotebookFeatureTests {
         let old=try await store.createNote(title:"Alt",contents:[PageContent()]),recent=try await store.createNote(title:"Neu",contents:[PageContent()])
         try await store.trash(noteID:old.note.id,now:Date().addingTimeInterval(-31*86400));try await store.trash(noteID:recent.note.id)
         let trash=try await store.search(query:"",scope:"trash")
-        XCTAssertEqual(trash.map(\.note.id),[recent.note.id],"a note past its 30 days can no longer be restored and is not offered")
+        XCTAssertEqual(Set(trash.map(\.note.id)),[old.note.id,recent.note.id],"the trash keeps a note whatever its age")
+        try await store.restore(noteID:old.note.id)
+        let restored=try await store.listNotes();XCTAssertTrue(restored.contains{$0.id==old.note.id})
     }
     func testLeavingTheAppSavesADraftBeforeItsAutosave() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),store=try await NotebookStore.open(root:root)

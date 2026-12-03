@@ -139,6 +139,8 @@ struct TemplatePersistenceTests {
         c.count=1
         let single=try catalog.instantiate(id:"journal.gratitude_day",configuration:c)
         #expect(single.flatMap(\.primitives).filter {$0.kind == .text && $0.text=="Tag 2"}.isEmpty)
+        #expect(single.first?.primitives.contains {$0.text=="Tagesseiten · Tag 1"}==true)
+        for entry in catalog.entries {for variants in entry.variants.values {#expect(Set(variants.map(\.title)).count==variants.count)}}
         #expect(catalog.specialistNotebooks.count==4)
         for preset in catalog.specialistNotebooks {for item in preset.items {#expect(catalog.entries.contains {$0.id==item.id})}}
     }

@@ -12,6 +12,12 @@ actor ImageImportService {
     static func needsStill(_ data: Data) -> Bool {
         data.count>25_000_000 || CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary).map { CGImageSourceGetCount($0)>1 } ?? false
     }
+    /// The first picture of what needsStill names, sized and packed like a video's frame.
+    static func still(_ data: Data) -> Data? {
+        guard let source=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary),
+              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:4096] as CFDictionary) else { return nil }
+        return UIImage(cgImage:image).jpegData(compressionQuality:0.9)
+    }
     func importData(_ data: Data) async throws -> Imported {
         try Task.checkCancellation()
         guard !data.isEmpty,data.count<=25_000_000,

@@ -679,4 +679,47 @@ extension EditorLayoutTests {
         // The photo is as large as the three steps made it and its shadow has 24 points again.
         XCTAssertEqual(baked.frame.width,300*1.331+48,accuracy:0.5);XCTAssertEqual(PictureRotation.style(in:png)?.bw,baked.frame.width)
     }
+    // While one picture is baked another cannot be stored at a new place. It followed the finger all the same and jumped back on release.
+    func testNoOtherPictureFollowsTheFingerWhileOneIsBaked() async throws {
+        final class Drag: UIPanGestureRecognizer { override func translation(in view: UIView?) -> CGPoint { CGPoint(x:40,y:0) } }
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Drag",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        for _ in 0..<2 { try await session.importImage(try BoardPNGTests.picture(width:300,height:200)) }
+        var content=session.activeContent;content.images[1].frame.y=600;session.setDraft(content,pageID:session.activePageID);try await session.flush()
+        try await session.setMode(.selecting);session.selectedElementID=content.images[0].id
+        let controller=PageCanvasController(session:session),window=UIWindow(frame:CGRect(x:0,y:0,width:820,height:1180))
+        window.rootViewController=controller;window.makeKeyAndVisible();controller.view.layoutIfNeeded()
+        func until(_ check: () -> Bool) async throws { for _ in 0..<500 where !check() { try await Task.sleep(for:.milliseconds(10)) } }
+        try await until { session.loadedPageID == session.activePageID }
+        let other=try XCTUnwrap(controller.page.subviews.compactMap { $0 as? PictureView }.first { $0.frame.minY == 600 }),bar=try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let rotate=try XCTUnwrap(bar.arrangedSubviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "editor.picture.rotate" })
+        let drag=Drag(target:nil,action:nil);other.addGestureRecognizer(drag)
+        controller.perform(Selector(("rotatePicture")));XCTAssertFalse(rotate.isEnabled,"The first picture is being turned")
+        controller.perform(Selector(("moveImage:")),with:drag)
+        XCTAssertEqual(other.frame.minX,56,"The other stays");XCTAssertEqual(session.selectedElementID,content.images[1].id,"but can be chosen")
+        try await until { rotate.isEnabled };XCTAssertTrue(rotate.isEnabled)
+        controller.perform(Selector(("moveImage:")),with:drag)
+        XCTAssertGreaterThan(other.frame.minX,56,"Once the turn is stored it moves again")
+    }
+    // A turn just stored shows as a transform over the old pixels until the page loads the new ones. The next bake took it off, and the picture stood unturned until that was stored.
+    func testASecondTurnStartsFromTheOneThatShows() async throws {
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Turn",contents:[PageContent()]),session=EditorSession(store:store,snapshot:note)
+        try await session.importImage(try BoardPNGTests.picture(width:300,height:200))
+        try await session.setMode(.selecting);session.selectedElementID=session.activeContent.images.first?.id
+        let controller=PageCanvasController(session:session),window=UIWindow(frame:CGRect(x:0,y:0,width:820,height:1180))
+        window.rootViewController=controller;window.makeKeyAndVisible();controller.view.layoutIfNeeded()
+        func until(_ check: () -> Bool) async throws { for _ in 0..<500 where !check() { try await Task.sleep(for:.milliseconds(10)) } }
+        try await until { session.loadedPageID == session.activePageID }
+        let picture=try XCTUnwrap(controller.page.subviews.compactMap { $0 as? PictureView }.first),bar=try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIStackView }.first)
+        let rotate=try XCTUnwrap(bar.arrangedSubviews.compactMap { $0 as? UIButton }.first { $0.accessibilityIdentifier == "editor.picture.rotate" })
+        controller.perform(Selector(("rotatePicture")))
+        XCTAssertEqual(picture.transform.b,1,accuracy:0.001,"A quarter turn shows at once");XCTAssertFalse(rotate.isEnabled)
+        try await until { rotate.isEnabled && picture.transform.isIdentity };XCTAssertTrue(picture.transform.isIdentity,"The turned pixels are loaded")
+        // Set by hand: the moment between the stored turn and its load is too short to meet here.
+        picture.transform=CGAffineTransform(rotationAngle:.pi/2)
+        controller.perform(Selector(("rotatePicture")))
+        XCTAssertEqual(picture.transform.a,-1,accuracy:0.001,"The second quarter comes on top of the first")
+        try await until { rotate.isEnabled && picture.transform.isIdentity };XCTAssertTrue(picture.transform.isIdentity)
+    }
 }

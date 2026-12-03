@@ -281,12 +281,26 @@ import MeetingBookCore
         try Task.checkCancellation()
         if let data=try await load() { try Task.checkCancellation();try await importImage(data,completingAssetToken:token,offset:offset) }
     }
+    /// Text typed while a picture file was written is saved first, as a step of undo of its own. The save counts the page's epoch up, so the own token is renewed.
+    private func saveTyping(on pageID: UUID,token: UUID) async throws {
+        // Text that outgrew its block goes on to new pages first, as commitText does it. Saved whole, its last rows lay beyond the block, cut off.
+        if pagination == nil,let draft=drafts[pageID],draft.state != .saved,!draft.markedText,
+           let block=try draft.content.textBlocks.first(where: {try paginationChunks(block:$0,content:draft.content,pageID:pageID).count>1}) {
+            try await paginate(blockID:block.id,pageID:pageID,completingAssetToken:token)
+            if pagination == nil {return try await saveTyping(on:pageID,token:token)}
+        }
+        while assetWriteEpochs[token] == assetEpochs[pageID,default:0],let draft=drafts[pageID],draft.state != .saved,!draft.markedText {
+            try await perform([.update(pageID:pageID,content:draft.content,reason:.edit)],completingAssetToken:token)
+            assetWriteEpochs[token]=assetEpochs[pageID,default:0]
+        }
+    }
     /// `offset` counts the pictures inserted together before this one; each steps down and right, so none hides the one before.
     func importImage(_ data: Data,completingAssetToken: UUID? = nil,offset: Int=0) async throws {
         let token=completingAssetToken ?? beginAssetWrite(pageID:activePageID)
         defer { if completingAssetToken == nil { endAssetWrite(token) } }
         guard let pageID=pendingAssetWrites[token],assetWriteEpochs[token] == assetEpochs[pageID,default:0] else { throw NotebookError.revisionConflict }
         let imported=try await ImageImportService(assets:store.assets).importData(data)
+        try await saveTyping(on:pageID,token:token)
         guard assetWriteEpochs[token] == assetEpochs[pageID,default:0],var content=drafts[pageID]?.content else { throw NotebookError.revisionConflict }
         content.prepareForEditing()
         // A small picture keeps its size; blown up to the page width it would be a blur over the text.
@@ -300,6 +314,7 @@ import MeetingBookCore
     @discardableResult func placeBoard(pageID: UUID,elementID: UUID?,start: String?,original: Data,preview: Data,completingAssetToken token: UUID) async throws -> UUID {
         let stagedOriginal=try await store.assets.stage(data:original),stagedPreview=try await store.assets.stage(data:preview)
         let originalHash=try await store.assets.finalize(stagedOriginal),previewHash=try await store.assets.finalize(stagedPreview)
+        try await saveTyping(on:pageID,token:token)
         guard let page=drafts[pageID] != nil ? pageID : snapshot.note.pageIDs.last,var content=drafts[page]?.content else { throw NotebookError.notFound }
         content.prepareForEditing()
         let old=content.images.first { $0.id == elementID }
@@ -331,7 +346,9 @@ import MeetingBookCore
         // Taken before the flush awaits: a page turned meanwhile would be another page.
         let pageID=activePageID
         // A save that is running ends by itself; a move or a pull within the band leaves one behind half a second later.
-        while busy { try await Task.sleep(for:.milliseconds(10)) }
+        // So does another picture file being written, but a photo may load from iCloud for minutes: after five seconds the flush refuses it as before.
+        var waits=500
+        while busy || hasCurrentAssetWrites && waits>0 { if !busy { waits -= 1 };try await Task.sleep(for:.milliseconds(10)) }
         try await flush()
         let token=beginAssetWrite(pageID:pageID);defer { endAssetWrite(token) }
         guard let element=drafts[pageID]?.content.images.first(where: { $0.id == id }) else { return nil }
@@ -343,6 +360,7 @@ import MeetingBookCore
         guard wanted != nil || baked.angle != baked.from || baked.style != baked.was.look else { return nil }
         let original=try await store.assets.stage(data:baked.original),preview=try await store.assets.stage(data:baked.preview)
         let originalHash=try await store.assets.finalize(original),previewHash=try await store.assets.finalize(preview)
+        try await saveTyping(on:pageID,token:token)
         guard assetWriteEpochs[token] == assetEpochs[pageID,default:0],var content=drafts[pageID]?.content else { throw NotebookError.revisionConflict }
         content.prepareForEditing()
         guard let index=content.images.firstIndex(where: { $0.id == id && $0.assetHash == start }) else { throw NotebookError.revisionConflict }
@@ -535,62 +553,68 @@ import MeetingBookCore
         let task=Task { @MainActor in
             defer {self.textCommitTask=nil}
             try await self.awaitCurrentOperationForTextCommit()
-            while let draft=self.drafts[pageID],draft.state != .saved,!draft.markedText,
-                  let index=draft.content.textBlocks.firstIndex(where: {$0.id == blockID}) {
-                var chunks=try self.pagination == nil
-                    ? self.paginationChunks(block:draft.content.textBlocks[index],content:draft.content,pageID:pageID)
-                    : TextBlockView.paginate(block:draft.content.textBlocks[index],content:draft.content,versions:self.versions)
-                guard self.pagination != nil || chunks.count>1 else {return}
-                let pending=self.pagination ?? Pagination(pageID:pageID,blockID:blockID)
-                self.pagination=pending
-                var content=draft.content;content.textBlocks[index]=chunks[0]
-                var changes: [NoteChange]=[.update(pageID:pageID,content:content,reason:.edit)],anchor=pageID,ids=[UUID]()
-                for offset in 1..<chunks.count {
-                    var continuation=PageContent();continuation.version=2;continuation.template=content.template;continuation.style=content.style
-                    if offset<=pending.continuationIDs.count {
-                        let id=pending.continuationIDs[offset-1]
-                        if let old=self.drafts[id]?.content.textBlocks.first {chunks[offset]=TextBlockView.copy(chunks[offset],id:old.id)}
-                        continuation.textBlocks=[chunks[offset]]
-                        changes.append(.update(pageID:id,content:continuation,reason:.edit));anchor=id
-                    } else {
-                        continuation.textBlocks=[chunks[offset]]
-                        let id=UUID();changes.append(.insert(id:id,content:continuation,after:anchor));anchor=id
-                    }
-                    ids.append(anchor)
-                }
-                changes += pending.continuationIDs.dropFirst(ids.count).map { .remove(pageID:$0) }
-                try await self.perform(changes,recordUndo:pending.undoIndex == nil,continuingPagination:true)
-                let undoIndex=pending.undoIndex ?? self.cursor-1
-                let action=self.history[undoIndex]
-                self.history[undoIndex]=Action(before:action.before,after:self.snapshot,beforeSelection:action.beforeSelection,afterSelection:self.clampedSelection(self.activeTextSelection,in:self.snapshot))
-                self.pagination=Pagination(pageID:pageID,blockID:blockID,continuationIDs:ids,undoIndex:undoIndex)
-                // New native edits still contain the complete source string; reconcile only our own continuation pages.
-                if self.drafts[pageID]?.generation != draft.generation {continue}
-                self.pagination=nil
-                var afterSelection=self.activeTextSelection
-                if self.activePageID == pageID,self.selectedElementID == blockID {
-                    var chunkIndex=chunks.count-1,range=NSRange(location:(chunks[chunkIndex].text as NSString).length,length:0)
-                    if let selection=self.textSelection,selection.pageID == pageID,selection.blockID == blockID {
-                        var offset=selection.range.location
-                        for (index,chunk) in chunks.enumerated() {
-                            let length=(chunk.text as NSString).length
-                            if offset<length || index==chunks.count-1 {
-                                chunkIndex=index;let location=min(offset,length)
-                                range=NSRange(location:location,length:min(selection.range.length,length-location));break
-                            }
-                            offset -= length
-                        }
-                    }
-                    self.activePageID=([pageID]+ids)[chunkIndex];self.selectedElementID=chunks[chunkIndex].id
-                    self.pendingTextSelection=TextSelection(pageID:self.activePageID,blockID:chunks[chunkIndex].id,range:range)
-                    afterSelection=self.pendingTextSelection
-                }
-                self.history[undoIndex].afterSelection=self.clampedSelection(afterSelection,in:self.snapshot)
-                return
-            }
+            try await self.paginate(blockID:blockID,pageID:pageID)
         }
         textCommitTask=task
         try await task.value
+    }
+    /// Splits an overflowing block onto continuation pages as one undo step. `token` is a picture file being written to this page, which then saves alongside.
+    private func paginate(blockID: UUID,pageID: UUID,completingAssetToken token: UUID? = nil) async throws {
+        while let draft=self.drafts[pageID],draft.state != .saved,!draft.markedText,
+              let index=draft.content.textBlocks.firstIndex(where: {$0.id == blockID}) {
+            if let pending=self.pagination,pending.pageID != pageID || pending.blockID != blockID {return}
+            var chunks=try self.pagination == nil
+                ? self.paginationChunks(block:draft.content.textBlocks[index],content:draft.content,pageID:pageID)
+                : TextBlockView.paginate(block:draft.content.textBlocks[index],content:draft.content,versions:self.versions)
+            guard self.pagination != nil || chunks.count>1 else {return}
+            let pending=self.pagination ?? Pagination(pageID:pageID,blockID:blockID)
+            self.pagination=pending
+            var content=draft.content;content.textBlocks[index]=chunks[0]
+            var changes: [NoteChange]=[.update(pageID:pageID,content:content,reason:.edit)],anchor=pageID,ids=[UUID]()
+            for offset in 1..<chunks.count {
+                var continuation=PageContent();continuation.version=2;continuation.template=content.template;continuation.style=content.style
+                if offset<=pending.continuationIDs.count {
+                    let id=pending.continuationIDs[offset-1]
+                    if let old=self.drafts[id]?.content.textBlocks.first {chunks[offset]=TextBlockView.copy(chunks[offset],id:old.id)}
+                    continuation.textBlocks=[chunks[offset]]
+                    changes.append(.update(pageID:id,content:continuation,reason:.edit));anchor=id
+                } else {
+                    continuation.textBlocks=[chunks[offset]]
+                    let id=UUID();changes.append(.insert(id:id,content:continuation,after:anchor));anchor=id
+                }
+                ids.append(anchor)
+            }
+            changes += pending.continuationIDs.dropFirst(ids.count).map { .remove(pageID:$0) }
+            try await self.perform(changes,recordUndo:pending.undoIndex == nil,completingAssetToken:token,continuingPagination:true)
+            if let token {self.assetWriteEpochs[token]=self.assetEpochs[pageID,default:0]}
+            let undoIndex=pending.undoIndex ?? self.cursor-1
+            let action=self.history[undoIndex]
+            self.history[undoIndex]=Action(before:action.before,after:self.snapshot,beforeSelection:action.beforeSelection,afterSelection:self.clampedSelection(self.activeTextSelection,in:self.snapshot))
+            self.pagination=Pagination(pageID:pageID,blockID:blockID,continuationIDs:ids,undoIndex:undoIndex)
+            // New native edits still contain the complete source string; reconcile only our own continuation pages.
+            if self.drafts[pageID]?.generation != draft.generation {continue}
+            self.pagination=nil
+            var afterSelection=self.activeTextSelection
+            if self.activePageID == pageID,self.selectedElementID == blockID {
+                var chunkIndex=chunks.count-1,range=NSRange(location:(chunks[chunkIndex].text as NSString).length,length:0)
+                if let selection=self.textSelection,selection.pageID == pageID,selection.blockID == blockID {
+                    var offset=selection.range.location
+                    for (index,chunk) in chunks.enumerated() {
+                        let length=(chunk.text as NSString).length
+                        if offset<length || index==chunks.count-1 {
+                            chunkIndex=index;let location=min(offset,length)
+                            range=NSRange(location:location,length:min(selection.range.length,length-location));break
+                        }
+                        offset -= length
+                    }
+                }
+                self.activePageID=([pageID]+ids)[chunkIndex];self.selectedElementID=chunks[chunkIndex].id
+                self.pendingTextSelection=TextSelection(pageID:self.activePageID,blockID:chunks[chunkIndex].id,range:range)
+                afterSelection=self.pendingTextSelection
+            }
+            self.history[undoIndex].afterSelection=self.clampedSelection(afterSelection,in:self.snapshot)
+            return
+        }
     }
     private func restore(_ desired: NoteSnapshot) async throws {
         // String equality is normalization-insensitive; immutable payload history is not.

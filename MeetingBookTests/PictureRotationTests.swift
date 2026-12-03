@@ -137,6 +137,17 @@ import MeetingBookCore
         XCTAssertEqual(Self.at(shadowed.pixels,shadowed.width,174,124),[255,255,255,255],"The picture itself stays whole")
     }
 
+    func testAThinLineOnASmallPictureShownLargeIsDrawnAtAPixelForAPoint() throws {
+        let original=try BoardPNGTests.picture(width:100,height:75),red=BoardColor(red:0.85,green:0.12,blue:0.12)
+        let png=try PictureRotation.bake(original,by:0,style:PictureStyle(stroke:red,lineWidth:1),frame:CGSize(width:600,height:450)).original,size=try XCTUnwrap(Self.size(png))
+        XCTAssertEqual(size.width,600,accuracy:1);XCTAssertEqual(size.height,450,accuracy:1);XCTAssertEqual(PictureRotation.original(in:png)?.png,original)
+        // The lower half is white below the red block of the test picture.
+        let pixels=try XCTUnwrap(BoardPNGTests.pixels(png)),width=Int(size.width),edge=Self.at(pixels,width,0,300)
+        XCTAssertTrue(edge[0]>180 && edge[1]<70,"Red on the edge: \(edge)");XCTAssertGreaterThan(Self.at(pixels,width,12,300)[1],240,"and white further in")
+        // Without a line nothing is drawn larger than the original.
+        XCTAssertEqual(Self.size(try PictureRotation.bake(original,by:0,style:PictureStyle(cornerRadius:16),frame:CGSize(width:600,height:450)).original)?.width,100)
+    }
+
     func testAStyledPictureTurnsWithItsLookAndComesBackWhole() throws {
         let original=try BoardPNGTests.picture(width:300,height:200),styled=try PictureRotation.bake(original,by:0,style:Self.framed,frame:CGSize(width:300,height:200))
         XCTAssertEqual(styled.from,0);XCTAssertEqual(styled.angle,0);XCTAssertTrue(styled.was.isPlain);XCTAssertEqual(styled.style,Self.framed)
@@ -315,7 +326,8 @@ import MeetingBookCore
         let done=try await session.resizeImage(id,to:wanted),scaled=try XCTUnwrap(session.activeContent.images.first),after=try await row(scaled)
         XCTAssertEqual(scaled.frame,wanted,"No shadow, so the box is the one pulled");XCTAssertEqual(done?.hash,scaled.assetHash);XCTAssertEqual(done?.style.lineWidth,4)
         XCTAssertEqual(done?.style.bw,scaled.frame.width,"The style given back names the width it is drawn for, as the file does")
-        XCTAssertEqual(Self.at(after,300,1,100)[1],31,accuracy:8,"Red on the edge");XCTAssertEqual(Self.at(after,300,3,100),[255,255,255,255],"and 2 pixels wide at 600 points: still 4 points")
+        XCTAssertEqual(after.count,600*400*4,"A framed picture has a pixel for a point")
+        XCTAssertEqual(Self.at(after,600,3,200)[1],31,accuracy:8,"Red 3 pixels in at 600 points");XCTAssertGreaterThan(Self.at(after,600,5,200)[1],240,"and no further: still 4 points")
         try await session.undo();XCTAssertEqual(session.activeContent.images.first,framed,"One undo gives back box and look together")
         // With a shadow the pulled box scaled the shadow too. The photo inside keeps where the finger left it, and the shadow its 24 points, pull after pull.
         var middle=session.activeContent;middle.images[0].frame.x=200;middle.images[0].frame.y=300;session.setDraft(middle,pageID:session.activePageID)

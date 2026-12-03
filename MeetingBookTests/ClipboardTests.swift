@@ -63,10 +63,26 @@ extension ClipboardTests {
         XCTAssertEqual(session.activeContent.images.count,1,"A GIF of two frames comes in as its first picture")
         XCTAssertEqual(session.activeContent.images.first?.frame.width ?? 0,40,accuracy:0.01)
     }
+    // The picture is converted off the main actor, so the page can be turned meanwhile. It still lands where Paste was asked for.
+    func testAPictureConvertedWhileThePageTurnsStaysOnItsPage() async throws {
+        let board=UIPasteboard.withUniqueName();defer { UIPasteboard.remove(withName:board.name) }
+        board.setData(try gif(frames:2),forPasteboardType:UTType.gif.identifier)
+        let store=try await NotebookStore.open(root:FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let note=try await store.createNote(title:"Paste",contents:[PageContent(),PageContent()]),session=EditorSession(store:store,snapshot:note)
+        let paste=Task { try await PageClipboard.paste(into:session,from:board) }
+        await Task.yield();session.select(pageID:note.pages[1].id)
+        try await paste.value
+        XCTAssertEqual(session.drafts[note.pages[0].id]?.content.images.count,1);XCTAssertTrue(session.activeContent.images.isEmpty);XCTAssertTrue(session.pendingAssetWrites.isEmpty)
+    }
     // A library photo the import would refuse is asked from Photos as a still picture; this is how the two are told apart.
-    func testAPictureTheImportRefusesIsToldFromOneItTakes() throws {
+    func testAPictureTheImportRefusesIsToldFromOneItTakes() async throws {
         XCTAssertTrue(ImageImportService.needsStill(try gif(frames:2)),"An animation");XCTAssertFalse(ImageImportService.needsStill(try gif(frames:1)),"One picture goes in as it is")
         XCTAssertTrue(ImageImportService.needsStill(Data(count:25_000_001)),"Above the limit of the import");XCTAssertFalse(ImageImportService.needsStill(Data("no picture".utf8)),"What cannot be read is left to the import to refuse")
+        // The system picker hands over the raw file, so its still picture is made here.
+        let bytes=try gif(frames:2),item=NSItemProvider()
+        item.registerDataRepresentation(forTypeIdentifier:UTType.gif.identifier,visibility:.all) { done in done(bytes,nil);return nil }
+        let picked=try await SourcesSheet.pictureData(.picked(item)),data=try XCTUnwrap(picked)
+        XCTAssertFalse(ImageImportService.needsStill(data),"A picked GIF comes in as its first picture");XCTAssertEqual(UIImage(data:data)?.size,CGSize(width:40,height:30))
     }
     func testAClipboardWithoutPageOrPictureSaysSo() async throws {
         let board=UIPasteboard.withUniqueName();defer { UIPasteboard.remove(withName:board.name) }

@@ -47,7 +47,8 @@ extension NotebookStore {
                 let outbox=try records("outbox").map{try decoder.decode(OutboxEntry.self,from:$0)},pruned=Set(candidates.map(\.id))
                 // A cancel ends the longest loop here; the transaction then rolls back.
                 for revision in candidates {try Task.checkCancellation();try put(RevisionHeader(revision),key:revision.id.uuidString,kind:"revisionHeader")}
-                for page in pages where expired.contains(page.id) {try put(page,key:page.id.uuidString,kind:"expiredPage")}
+                // A head written by sync activation still carries its content; an expired page keeps only its head metadata.
+                for var page in pages where expired.contains(page.id) {page.content=PageContent();try put(page,key:page.id.uuidString,kind:"expiredPage")}
                 // Unassigned legacy intent is superseded by explicit current-state bootstrap on opt-in.
                 for entry in outbox where pruned.contains(entry.revisionID) || expired.contains(entry.pageID) {try removeRecord(entry.id.uuidString)}
                 for note in library.notes where note.deletedAt != nil && note.pageIDs.allSatisfy(expired.contains) {try put(note,key:"expired-note-"+note.id.uuidString,kind:"expiredNote")}

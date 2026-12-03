@@ -807,8 +807,8 @@ import MeetingBookCore
     @objc private func openChosenBoard() { if let id=session.selectedElementID { openBoard(id) } }
     // An edit while a turn is baked would go into the undo step of the turn.
     @objc private func editPictureAltText() { if turnPending == nil { editAltText?() } }
-    @objc private func rotatePicture() { if let id=session.selectedElementID { turnPicture(id,by:90) } }
-    private func turnPicture(_ id: UUID,by degrees: Double) { bakePicture(id,turn:degrees) { [session] in try await session.rotateImage(id,by:degrees) } }
+    @objc private func rotatePicture() { if let id=session.selectedElementID,turnPending == nil,let image=imageViews[id] { image.transform=image.transform.rotated(by:.pi/2);turnPicture(id,by:90) } }
+    private func turnPicture(_ id: UUID,by degrees: Double) { bakePicture(id) { [session] in try await session.rotateImage(id,by:degrees) } }
     private func formatPicture(_ id: UUID,_ style: PictureStyle) { bakePicture(id) { [session] in try await session.formatImage(id,style:style) } }
     private func formatMenu() -> [UIMenuElement] {
         guard let id=session.selectedElementID,let hash=session.activeContent.images.first(where: { $0.id == id })?.assetHash else { return [] }
@@ -834,11 +834,11 @@ import MeetingBookCore
             Menu.submenu(String(localized:"Opacity"),"circle.lefthalf.filled",MediaStyle.opacities.map { value in choose("\(Int(value*100)) %",nil,style.opacity == value) { $0.opacity=value } }),
         ]
     }
-    /// Shows a turn at once and bakes it, or a new look, as one step of undo. Until it is stored Rotate and Format are disabled, and a pull on a corner grip waits to be made on the stored box.
-    private func bakePicture(_ id: UUID,turn degrees: Double=0,_ work: @escaping @MainActor () async throws -> (hash: String,style: PictureStyle)?) {
+    /// Bakes a turn, a new look or a size as one step of undo. A turn already shows as a transform of the view; a look or a size leaves what shows, which may be a turn just stored. Until it is stored Rotate and Format are disabled, and a pull on a corner grip waits to be made on the stored box.
+    private func bakePicture(_ id: UUID,_ work: @escaping @MainActor () async throws -> (hash: String,style: PictureStyle)?) {
         guard turnPending == nil,let image=imageViews[id] else { return }
         // Until the bake is stored the view shows the turn as a transform, and a move would store its turned box as the frame.
-        turnPending=id;image.isUserInteractionEnabled=false;image.transform=CGAffineTransform(rotationAngle:degrees * .pi/180);showHandles()
+        turnPending=id;image.isUserInteractionEnabled=false;showHandles()
         Task {
             #if DEBUG
             // For UI tests: MEETINGBOOK_TEST_SLOW_TURN=1 stores a turn or a look as slowly as a photo on the phone, some seconds.
@@ -990,6 +990,8 @@ import MeetingBookCore
         // A finger held while reading moves the picture once Select mode has taken it; the change can be refused.
         guard session.mode == .selecting else { return }
         session.selectedElementID=id
+        // While a picture is baked no other can be stored at a new place, so none follows the finger.
+        guard turnPending == nil else { if gesture.state == .ended || gesture.state == .cancelled { refresh() };return }
         let stored=CGRect(x:item.frame.x,y:item.frame.y,width:item.frame.width,height:item.frame.height),move=pageTranslation(gesture)
         image.frame=Self.movedImageFrame(stored,by:move)
         // A finger that only rested to choose the picture puts it back: a rounded frame or a nudge would cost a save and an empty step of undo.
@@ -1115,7 +1117,7 @@ import MeetingBookCore
         func grip(_ point: CGPoint) -> Bool { let point=page.convert(point,to:handles);return handles.corner(at:point) != nil || handles.turns(at:point) }
         func block(_ point: CGPoint) -> Bool { page.hitTest(point,with:nil).map { sequence(first:$0,next:\.superview).contains { $0 is TextBlockView } } ?? false }
         let pictures=session.activeContent.images.compactMap { item -> (id: UUID,frame: CGRect,zIndex: Int)? in imageViews[item.id].flatMap { $0.isUserInteractionEnabled ? (item.id,$0.frame,item.zIndex) : nil } }
-        let id=session.mode == .selecting && !session.navigationLocked ? Self.pinchedPicture(fingers,among:pictures,chosen:session.selectedElementID,grip:grip,block:block) : nil
+        let id=session.mode == .selecting && !session.navigationLocked && turnPending == nil ? Self.pinchedPicture(fingers,among:pictures,chosen:session.selectedElementID,grip:grip,block:block) : nil
         return (id,fingers.contains(where:grip))
     }
     /// The picture two fingers pinch: one of `pictures` that has both under it, the chosen one first, else the one on top.

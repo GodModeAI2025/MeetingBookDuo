@@ -104,7 +104,7 @@ extension RetentionTests {
         let now=Date().addingTimeInterval(32*86400)
         _ = try await store.collectRetention(now:now)
         _ = try await store.collectRetention(now:now)
-        let checkpoints=try await store.checkpoints(pageID:page.id,now:now)
+        let checkpoints=try await store.checkpoints(pageID:page.id)
         XCTAssertEqual(checkpoints.map(\.id),[original])
     }
     func testExpiredTrashKeepsCausalIdentityInFirstEnableBootstrap() async throws {

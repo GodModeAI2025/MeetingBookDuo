@@ -1417,6 +1417,16 @@ extension EditorUITests {
         XCTAssertTrue(app.descendants(matching:.any)["sources.group.contacts"].firstMatch.waitForExistence(timeout:10),"Allowed, the same words find Anna")
         XCTAssertFalse(ask.exists)
     }
+    // "Wikipedia: turn it on first" opens the page Sources on that switch, not at its top.
+    @MainActor func testASourceToTurnOnFirstLeadsToItsSwitch() {
+        let app=sourcesApp("allowed",german:true)
+        let place=app.buttons["sources.where"].firstMatch;XCTAssertTrue(reveal(app,place));place.tap()
+        let off=app.buttons["Wikipedia: erst einschalten"].firstMatch;XCTAssertTrue(off.waitForExistence(timeout:5));off.tap()
+        let wikipedia=app.switches["sources.page.wikipedia"].firstMatch
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND hittable == true"),object:wikipedia)],timeout:10),.completed,"The switch is in view")
+        XCTAssertEqual(wikipedia.value as? String,"0","Opening the page turns nothing on")
+        keep(app,"Sources opened on the Wikipedia switch")
+    }
     // Build 32: "Das fertig gehört da doch nicht hin." The menus of several choices, Where and Search term in, hold nothing but their choices:
     // they stay open choice after choice and close with a tap beside them.
     @MainActor func testTheFilterMenusHoldOnlyChoicesAndCloseBesideThem() {

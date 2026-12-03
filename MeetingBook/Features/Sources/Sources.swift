@@ -425,9 +425,10 @@ actor DeviceSources: SourceReading {
         guard let data else { throw SourcePhotoUnavailable() }
         guard ImageImportService.needsStill(data) else { return data }
         // An animation, or an original above the import's limit such as a ProRAW: the still picture Photos shows for it goes in, sized and packed like a video's frame.
-        let still=await PhotoAnswer<Data>().wait { answer in manager.requestImage(for:asset,targetSize:CGSize(width:4096,height:4096),contentMode:.aspectFit,options:options) { image,_ in answer.give(image?.jpegData(compressionQuality:0.9)) } }
+        // PhotoKit answers on the main thread, so the JPEG is packed here, after the wait.
+        let image=await PhotoAnswer<UIImage>().wait { answer in manager.requestImage(for:asset,targetSize:CGSize(width:4096,height:4096),contentMode:.aspectFit,options:options) { image,_ in answer.give(image) } }
         try Task.checkCancellation()
-        guard let still else { throw SourcePhotoUnavailable() }
+        guard let still=image?.jpegData(compressionQuality:0.9) else { throw SourcePhotoUnavailable() }
         return still
     }
     static func access(_ status: PHAuthorizationStatus) -> SourceAccess {
@@ -649,7 +650,7 @@ enum SourceGroup: Hashable, Sendable {
     private func shown(_ source: Source) -> Bool { access[source]?.canRead == true && !excluded.contains(source) && (what ?? source) == source && (period == .any || source == .weather) }
     /// Also when the sheet is closed from outside, as by folding the Duo shut: a photo still loading is given up with it. Else it landed later without the text chosen with it, and the page could not save until then.
     /// A summary on its way is given up as well, so no further article goes out for a draft that is gone.
-    func reset() { loading?.cancel();summary?.cancel();resets += 1;generation += 1;text="";submitted=nil;period = .any;what=nil;fields=Set(SourceField.allCases);excluded=[];selection=[];photos=[];expanded=[];preview=nil;edits=[:];grouping = .kind;chosenOrder=nil;hits=[:];ranked=[];notes=[:];searching=false;sending=nil;answers=[:] }
+    func reset() { loading?.cancel();summary?.cancel();resets += 1;generation += 1;missing=0;text="";submitted=nil;period = .any;what=nil;fields=Set(SourceField.allCases);excluded=[];selection=[];photos=[];expanded=[];preview=nil;edits=[:];grouping = .kind;chosenOrder=nil;hits=[:];ranked=[];notes=[:];searching=false;sending=nil;answers=[:] }
     /// The pictures of the draft: the photos chosen among the hits, then what the picker handed over.
     var pictures: [SourcePicture] { selection.compactMap { if case .photo(let p)=$0 { .library(p) } else { nil } }+photos.map(SourcePicture.picked) }
     /// One insert steps ten pictures aside, each from the one before; an eleventh would lie on the tenth. So the draft takes ten, as the system picker does.
@@ -657,17 +658,19 @@ enum SourceGroup: Hashable, Sendable {
     var picturesFull: Bool { pictures.count >= Self.pictureLimit }
     /// What the picker handed over, as far as the draft has room.
     func pick(_ items: [NSItemProvider]) { photos += items.prefix(max(0,Self.pictureLimit-pictures.count)) }
+    /// Pictures of the draft that could not be had and that no alert has named yet. A failure later in the same insert must not lose them.
+    @ObservationIgnored var missing=0
     /// Each picture leaves the draft as it lands, so a retry does not bring it twice. It leaves by identity: the draft may have changed while it loaded.
     /// One that cannot be loaded, or that the import refuses, leaves the draft too and is counted, so the others and the text still arrive. Any other failure stops here.
     @discardableResult func insertPhotos(_ picture: @MainActor (SourcePicture,Int) async throws -> Void) async throws -> Int {
-        var offset=0,failed=0;let mine=resets
+        var offset=0;let mine=resets
         while let next=pictures.first {
-            do { try await picture(next,offset);offset += 1 } catch is SourcePhotoUnavailable { failed += 1 } catch NotebookError.invalidAsset { failed += 1 }
+            do { try await picture(next,offset);offset += 1 } catch is SourcePhotoUnavailable { missing += 1 } catch NotebookError.invalidAsset { missing += 1 }
             // A reset while this picture was stored or a picked one loaded emptied the draft. The insert ends as a cancelled one, else that picture stayed on the page alone.
             if resets != mine { throw CancellationError() }
             switch next { case .library(let p): selection.removeAll { $0.id == SourceHit.photo(p).id };case .picked(let item): photos.removeAll { $0 == item } }
         }
-        return failed
+        return missing
     }
     func refresh() async { for source in Source.allCases { access[source]=Source.net.contains(source) ? (switchedOn.contains(source) ? .authorized : .off) : await readers.access(source) };canSummarize=await readers.summarizes() }
     func ask(_ source: Source) async {

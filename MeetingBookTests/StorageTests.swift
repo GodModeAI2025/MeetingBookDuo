@@ -110,7 +110,8 @@ import SQLite3
         let other=try await store.insertPage(noteID:note.id,after:page.id)
         for index in 0..<25 { var content=page.content;content.textBlocks=[TextBlock(text:"\(index)")];_ = try await store.commit(.init(pageID:page.id,expectedRevisionID:page.currentRevisionID,content:content));page=try await store.openPage(id:page.id) }
         let checkpoints=try await store.checkpoints(pageID:page.id);XCTAssertEqual(checkpoints.count,20)
-        let expired=try await store.checkpoints(pageID:page.id,now:Date().addingTimeInterval(31*86400));XCTAssertTrue(expired.isEmpty)
+        try await store.backdateRevisions(of:page.id)
+        let aged=try await store.checkpoints(pageID:page.id);XCTAssertEqual(aged.map(\.id),checkpoints.map(\.id),"age hides nothing")
         let untouched=try await store.openPage(id:other.id);XCTAssertEqual(untouched,other)
     }
 
@@ -179,15 +180,39 @@ import SQLite3
         let pageRequest=NSFetchRequest<NSManagedObject>(entityName:"Record");pageRequest.predicate=NSPredicate(format:"key == %@",note.pageIDs[0].uuidString);XCTAssertEqual(try context.fetch(pageRequest).count,1)
         try coordinator.remove(persistent)
     }
+    // With an account an older device may have cleaned the page away, so there it stays removed after 30 days.
+    func testAPageRemovedLongAgoCanBeRestoredOnlyWithoutAnAccount() async throws {
+        for bound in [false,true] {
+            let store=try await NotebookStore.open(root:root()),note=try await store.createNote(title:"A")
+            if bound {_ = try await store.bindAccountAfterConsent(fingerprint:String(repeating:"a",count:64),container:"iCloud.de.meetingbook.app",environment:"development",expected:store.syncScope(),engineID:UUID())}
+            for undo in [false,true] {
+                let page=try await store.insertPage(noteID:note.id,after:note.pageIDs[0])
+                try await store.deletePage(id:page.id,expectedRevisionID:page.currentRevisionID);try await store.backdateRemoval(of:page.id)
+                do {
+                    if undo {
+                        let open=try await store.openNote(id:note.id)
+                        var edit=NoteEditTransaction(snapshot:open,changes:[.restore(pageID:page.id,after:note.pageIDs[0])])
+                        edit.expectedRevisionIDs[page.id]=page.currentRevisionID
+                        _ = try await store.commit(edit)
+                    } else {_ = try await store.restoreDeletedPage(id:page.id)}
+                    XCTAssertFalse(bound,"restored with an account")
+                } catch {XCTAssertTrue(bound);XCTAssertEqual(error as? NotebookError,.expiredTrash)}
+                let back=try await store.openNote(id:note.id);XCTAssertEqual(back.note.pageIDs.contains(page.id),!bound)
+            }
+        }
+    }
     func testDestructiveCheckpointSurvivesOrdinaryAgeWindow() async throws {
         let store=try await NotebookStore.open(root:root());let note=try await store.createNote(title:"Recovery")
         var page=try await store.openPage(id:note.pageIDs[0]);var content=page.content;content.textBlocks=[TextBlock(text:"Protected original")]
         let original=try await store.commit(.init(pageID:page.id,expectedRevisionID:page.currentRevisionID,content:content))
         _ = try await store.commit(.init(pageID:page.id,expectedRevisionID:original.revision.id,content:PageContent(),reason:.clear))
-        page=try await store.openPage(id:page.id);content=page.content;content.textBlocks=[TextBlock(text:"Later ordinary edit")]
-        _ = try await store.commit(.init(pageID:page.id,expectedRevisionID:page.currentRevisionID,content:content))
-        let checkpoints=try await store.checkpoints(pageID:page.id,now:Date().addingTimeInterval(31*86400))
-        XCTAssertEqual(checkpoints.map(\.id),[original.revision.id]);XCTAssertEqual(checkpoints.first?.content.textBlocks.first?.text,"Protected original")
+        // More edits on the same day than the newest twenty hold: only the protection keeps the version before the clear.
+        for index in 0..<25 {
+            page=try await store.openPage(id:page.id);content=page.content;content.textBlocks=[TextBlock(text:"Later ordinary edit \(index)")]
+            _ = try await store.commit(.init(pageID:page.id,expectedRevisionID:page.currentRevisionID,content:content))
+        }
+        let checkpoints=try await store.checkpoints(pageID:page.id)
+        XCTAssertEqual(checkpoints.first{$0.id==original.revision.id}?.content.textBlocks.first?.text,"Protected original")
     }
     func testGermanLocalizationIsCompiledIntoAppBundle() throws {
         let url=try XCTUnwrap(Bundle.main.url(forResource:"de",withExtension:"lproj"))
@@ -367,6 +392,14 @@ extension StorageTests {
     }
 }
 extension NotebookStore {
+    func backdateRemoval(of id: UUID) throws { try transaction { try put(Date().addingTimeInterval(-31*86400),key:"deleted-page-"+id.uuidString,kind:"pageTombstone") } }
+    func backdateRevisions(of pageID: UUID) throws {
+        try transaction(journalChanges:false) {
+            for old in try records("revision").map({try decoder.decode(PageRevision.self,from:$0)}) where old.pageID==pageID {
+                try put(PageRevision(id:old.id,pageID:old.pageID,parentRevisionIDs:old.parentRevisionIDs,deviceID:old.deviceID,sequence:old.sequence,createdAt:old.createdAt.addingTimeInterval(-40*86400),contentHash:old.contentHash,content:old.content,reason:old.reason),key:old.id.uuidString,kind:"revision")
+            }
+        }
+    }
     func exerciseTransactionRecordLookup() throws -> [Bool] {
         let context=self.context,rows=try context.performAndWait{try Self.rows(context:context)}
         var observations:[Bool]=[]

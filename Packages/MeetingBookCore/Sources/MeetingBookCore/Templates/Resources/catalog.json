@@ -3200,7 +3200,7 @@
           },
           {
             "id": "compact",
-            "title": "Tag 1",
+            "title": "Zwei Tage je Blatt",
             "blocks": [
               {
                 "type": "heading",
@@ -3661,7 +3661,7 @@
           },
           {
             "id": "compact",
-            "title": "Day 1",
+            "title": "Two days per sheet",
             "blocks": [
               {
                 "type": "heading",

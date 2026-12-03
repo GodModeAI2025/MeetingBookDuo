@@ -20,6 +20,8 @@ struct SourcesSheet: View {
     @State private var inserting=false
     @State private var error: String?
     @State private var showingPage=false
+    /// The source whose "turn it on first" was tapped; nil when the toolbar opens the page.
+    @State private var asked: Source?
     @State private var picking=false
     /// Said after a hit was inserted on its own; the sheet stays for the rest of the choice.
     @State private var notice: String?
@@ -97,9 +99,10 @@ struct SourcesSheet: View {
             .toolbar {
                 // While a library photo loads or the summaries are fetched, Cancel gives the insert up and the page stays as it was. Nothing else of an insert can be stopped halfway.
                 ToolbarItem(placement:.cancellationAction) { Button { if inserting { model.stopLoading() } else { model.reset();dismiss() } } label: { Label("Cancel",systemImage:"xmark") }.disabled(inserting && model.loading == nil && model.summary == nil) }
-                ToolbarItem(placement:.primaryAction) { Button { showingPage=true } label: { Label("Sources",systemImage:"tray.full") }.accessibilityIdentifier("sources.page") }
+                ToolbarItem(placement:.primaryAction) { Button { asked=nil;showingPage=true } label: { Label("Sources",systemImage:"tray.full") }.accessibilityIdentifier("sources.page") }
             }
-            .navigationDestination(isPresented:$showingPage) { SourcesPage() }
+            // Captured, so the page is built with the source of this tap.
+            .navigationDestination(isPresented:$showingPage) { [asked] in SourcesPage(at:asked) }
             .navigationDestination(item:$model.preview) { hit in
                 SourcePreview(hit:hit,selected:model.selection.contains { $0.id == hit.id },full:hit.source == .photos && model.picturesFull,inserting:inserting,edit:edit(hit),tools:Self.writingTools,opening:shortening,summarizes:model.summarizes,select:{ model.toggle(hit) },insert:{ insertChosen(only:hit) },stop:model.summary == nil ? nil : { model.stopLoading() })
                     .onDisappear { shortening=false }
@@ -153,7 +156,7 @@ struct SourcesSheet: View {
                         Toggle(isOn:Binding(get:{ !model.excluded.contains(source) },set:{ if $0 { model.excluded.remove(source) } else { model.excluded.insert(source) } })) {
                             Label { Text(source.title);Text(source.explanation) } icon: { Image(systemName:source.systemImage) }
                         }
-                    } else if Source.net.contains(source) { Button("\(String(localized:source.title)): turn it on first",systemImage:"lock") { showingPage=true }.menuActionDismissBehavior(.enabled) }
+                    } else if Source.net.contains(source) { Button("\(String(localized:source.title)): turn it on first",systemImage:"lock") { asked=source;showingPage=true }.menuActionDismissBehavior(.enabled) }
                     else if model.access[source] == .notDetermined { Label("\(String(localized:source.title)): not asked yet",systemImage:"questionmark.circle") }
                     else if [.denied,.restricted].contains(model.access[source]) { Label("\(String(localized:source.title)): not allowed",systemImage:"lock") }
                 }
@@ -306,6 +309,7 @@ struct SourcesSheet: View {
         case .weather(let w): return (w.place+", "+w.day.formatted(day),SourceText.weatherLine(w,SourceText.locale))
         }
     }
+    private static func missing(_ count: Int) -> String { String(localized:"Pictures that could not be loaded and are not on the page: \(count). If they are kept in iCloud, check the connection and try again.") }
     /// Pictures first, so the text starts below them. A picture that cannot be loaded is left out and counted; the sheet then stays to say so.
     /// `only` inserts that hit alone from its preview: the rest of the choice stays, and so does the sheet.
     /// `asIs` leaves the articles as they are, after a summary that did not come back.
@@ -323,7 +327,7 @@ struct SourcesSheet: View {
                 }
                 guard let only else {
                     // The text is on the page, so it leaves the draft with the pictures: a second Insert must not write it again.
-                    if failed>0 { model.selection=[];error=String(localized:"Pictures that could not be loaded and are not on the page: \(failed). If they are kept in iCloud, check the connection and try again.") } else { model.reset();dismiss() }
+                    if failed>0 { model.selection=[];model.missing=0;error=Self.missing(failed) } else { model.reset();dismiss() }
                     return
                 }
                 model.selection.removeAll { $0.id == only.id };model.preview=nil;notice=String(localized:"Inserted “\(Self.describe(only).0)”")
@@ -337,7 +341,8 @@ struct SourcesSheet: View {
                 let several=only == nil && model.selection.filter { $0.source == .wikipedia }.count>1
                 unsummarized=((several ? failure.article : nil).map { String(localized:"No summary came back for “\($0)”. \(failure.localizedDescription) Articles summarized before it keep their summary, also if you cancel. “Insert as it is” puts them on the page summarized, the others as they are.") } ?? failure.localizedDescription,only)
             }
-            catch { self.error=error.localizedDescription }
+            // The pictures counted before it failed have left the draft, so they are named here or never.
+            catch { self.error=([error.localizedDescription]+(model.missing>0 ? [Self.missing(model.missing)] : [])).joined(separator:"\n\n");model.missing=0 }
         }
     }
     /// The picture of a photo, or the first frame of a video. Whatever keeps it from loading says the same: this picture is not to be had.
@@ -349,9 +354,13 @@ struct SourcesSheet: View {
         // shortcut: only a library photo shows its way from iCloud and can be given up; an item of the system picker loads without either. Load it through its asset once people wait on those.
         switch item { case .library(let photo): return try await SourceSearch.shared.load(photo);case .picked(let picked): provider=picked }
         if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            return try await withCheckedThrowingContinuation { done in
+            let data: Data=try await withCheckedThrowingContinuation { done in
                 _=provider.loadDataRepresentation(forTypeIdentifier:UTType.image.identifier) { data,error in if let data { done.resume(returning:data) } else { done.resume(throwing:error ?? SourcePhotoUnavailable()) } }
             }
+            // As for a library photo: an animation, or an original above the import's limit, goes in as a still picture. Off the main actor.
+            let still=await Task.detached(priority:.userInitiated) { () -> Data? in ImageImportService.needsStill(data) ? ImageImportService.still(data) : data }.value
+            guard let still else { throw SourcePhotoUnavailable() }
+            return still
         }
         // The picker's file lives only while its handler runs, so the handler copies it.
         let movie: URL=try await withCheckedThrowingContinuation { done in
@@ -558,6 +567,8 @@ struct SourcesPage: View {
     static let wikipediaDisclosure: LocalizedStringResource="When Wikipedia is on, each tap on “Search” sends your search text to Wikipedia, which the Wikimedia Foundation runs in the USA. With a period chosen under When, nothing is sent. Under Where you can leave Wikipedia out of a search. The Wikimedia Foundation sees your IP address and the name, version and App Store address of the app. MeetingBook sends nothing about you and nothing from your notebooks or your other sources. If you insert an article, its title, its first paragraph or what you made of that text in the preview, and a line with the source, the license CC BY-SA 4.0 and the address become text on the page. Turning it on sends nothing by itself."
     static let summaryDisclosure: LocalizedStringResource="When this is on, inserting a Wikipedia article first sends the opening section of that article to Private Cloud Compute, Apple’s servers for its own language model. The summary goes on the page in place of the first paragraph, and the source line says “edited”. Only that text is sent: nothing about you, nothing from your notebooks or your other sources. Nothing goes to us. An article you changed in its preview is not sent. Apple sets a daily limit. When it is reached, or when no summary comes back, the app says so and you can insert the article as it is. The model on this device is never used. Turning it on sends nothing by itself."
     static let weatherDisclosure: LocalizedStringResource="When Weather is on, a search that asks for weather sends the place you typed to Apple Maps, and the coordinates of the place found, with the days asked, to Apple Weather. A search asks for weather when Weather is chosen under What or the search text holds the word “Weather” or “Wetter”. Your location is not read. A period under When does not stop it: it sets the days. Under Where you can leave Weather out of a search. Apple sees your IP address, but nothing from your notebooks or your other sources. If you insert a day, a line with the place, the date, the conditions, the temperatures and the chance of precipitation becomes text on the page, followed by a line that names Apple Weather as the source, with the address of its other data sources. Turning it on sends nothing by itself."
+    /// The source whose switch the page opens on.
+    let at: Source?
     @Bindable private var model=SourceSearch.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -565,8 +576,9 @@ struct SourcesPage: View {
     @State private var choosingContacts=false
     @State private var disclosing: Source?
     @State private var disclosingSummaries=false
+    init(at: Source?=nil) { self.at=at }
     var body: some View {
-        Form {
+        ScrollViewReader { proxy in Form {
             Group {
                 if !model.undecided.isEmpty { Section { Button("Request access for all") { Task { await model.askAll() } }.disabled(model.asking) } }
                 Section {
@@ -602,7 +614,7 @@ struct SourcesPage: View {
                     }
                 }
             }.listRowBackground(paper.color)
-        }
+        }.onAppear { if let at { proxy.scrollTo(at,anchor:.center) } } }
         .paperSurface().navigationTitle("Sources")
         .task(id:scenePhase) { if scenePhase == .active { await model.refresh() } }
         .contactAccessPicker(isPresented:$choosingContacts) { _ in Task { await model.refresh() } }

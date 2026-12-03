@@ -941,6 +941,24 @@ extension SyncConsentIntegrationTests {
             XCTAssertEqual(probe.connections,0);XCTAssertEqual(probe.requests,0);XCTAssertNotNil(model.store);XCTAssertEqual(model.syncStatus,.accountBlocked)
         }
     }
+    func testAccountChangeWhileOpeningBlocksADisabledScope() async throws {
+        let (root,_)=try await fixture(enabled:false),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        let opening=Task {await model.open()}
+        while model.recoveryService==nil {await Task.yield()}
+        model.accountEpoch.invalidate();await opening.value
+        XCTAssertEqual(model.syncStatus,.accountBlocked);XCTAssertNotNil(model.syncMessage)
+        let scope=try await XCTUnwrap(model.store).syncScope();XCTAssertEqual(scope.archived,true)
+    }
+    func testAccountChangeDuringInspectionBlocksButAFailedDiscoveryDoesNot() async throws {
+        for changed in [true,false] {
+            let (root,_)=try await fixture(enabled:false),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+            probe.onDiscover={if changed {model.accountEpoch.invalidate()} else {throw CloudKitAccountDiscovery.AccountUnavailable(status:.temporarilyUnavailable)}}
+            await model.open();await model.beginCloudInspection()
+            XCTAssertEqual(probe.discoveries,1);XCTAssertEqual(model.syncStatus == .accountBlocked,changed)
+            let scope=try await XCTUnwrap(model.store).syncScope();XCTAssertEqual(scope.archived==true,changed)
+            XCTAssertNil(model.syncService);XCTAssertNil(model.inspection)
+        }
+    }
     func testRootChangeAfterConnectionStopsBeforeRequest() async throws {
         let (root,_)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
         probe.onConnect={
@@ -999,6 +1017,29 @@ extension LaunchSyncResumeTests {
         XCTAssertEqual(probe.requests,1)
         let scope=try await XCTUnwrap(model.store).syncScope();XCTAssertFalse(scope.enabled);XCTAssertNotEqual(scope.archived,true)
         XCTAssertEqual(model.syncStatus,.disabled);XCTAssertNil(model.syncMessage);XCTAssertNil(model.syncService)
+    }
+    // The failed decision that followed an account change overwrote the block with a library that changed.
+    func testAccountChangeDuringAConflictDecisionKeepsTheBlock() async throws {
+        let (root,_)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        await model.open();await model.launchResumeTask?.value;XCTAssertEqual(probe.requests,1)
+        let deciding=Task {await model.resolveConflict(page:UUID(),choice:.a,token:"stale")}
+        await Task.yield();model.accountEpoch.invalidate();await deciding.value
+        XCTAssertEqual(model.syncStatus,.accountBlocked)
+        let scope=try await XCTUnwrap(model.store).syncScope();XCTAssertEqual(scope.archived,true)
+    }
+    // The block came first and the reopened library, which starts as off, hid it and kept its scope.
+    func testAccountChangeWithAnotherSelectedLibraryBlocksTheReopenedOne() async throws {
+        let (root,first)=try await fixture(),probe=Probe(),model=LibraryModel(root:root,launchSync:operations(probe))
+        probe.onConnect={
+            let service=try XCTUnwrap(model.recoveryService),owned=try await service.createOwnedLibrary()
+            let bound=try await owned.store.bindAccountAfterConsent(fingerprint:String(repeating:"a",count:64),container:"iCloud.de.meetingbook.app",environment:"development",expected:owned.store.syncScope(),engineID:UUID())
+            try await service.activateOwnedLibrary(rootID:owned.rootID,expectedScope:owned.store.disableKeepingLocalData(expected:bound))
+            model.accountEpoch.invalidate()
+        }
+        await model.open();await model.launchResumeTask?.value
+        XCTAssertEqual(probe.requests,0);XCTAssertEqual(model.syncStatus,.accountBlocked)
+        let reopened=try XCTUnwrap(model.store);XCTAssertNotEqual(reopened.identity,first.identity)
+        let scope=try await reopened.syncScope();XCTAssertEqual(scope.archived,true)
     }
     func testConflictDecisionsExplainTransferStateInsteadOfDraftLoss() async throws {
         let (off,_)=try await fixture(enabled:false),disabled=LibraryModel(root:off,launchSync:operations(Probe()))

@@ -141,7 +141,7 @@ enum CrashRecord {
     var error: String?
     private var opening: Task<NotebookStore,Error>?
     func open() async {
-        let route=routingGeneration
+        let route=routingGeneration,account=accountEpoch.read()
         do {
             if opening == nil {
                 opening=Task {
@@ -179,6 +179,8 @@ enum CrashRecord {
                 guard route==routingGeneration else {return}
                 if !same {syncStatus=syncScope?.accountFingerprint == nil ? .local : .disabled}
                 else {try await refreshSyncDiagnostics()}
+                // A change that arrived before the scope was read had nothing to block; an enabled scope is compared by the launch resume.
+                if !same,account != accountEpoch.read(),accountEpoch.read() != disabledEpoch,syncScope?.enabled==false {await accountChanged()}
             }
             try await reload(wakeSync:false)
             #if DEBUG
@@ -236,11 +238,7 @@ extension LibraryModel {
                 await connected?.disconnect()
                 if self.syncService === connected {self.syncService=nil}
                 if token != self.accountEpoch.read(),self.accountEpoch.read()==self.disabledEpoch {return}
-                if token != self.accountEpoch.read() {
-                    await self.accountChanged()
-                    do {_ = try await self.recoverInterruptedSelection()}
-                    catch {self.syncMessage=error.localizedDescription}
-                } else {await self.syncFailed(error)}
+                if await self.stoppedByAccountChange(since:token) {return};await self.syncFailed(error)
             }
         }
     }
@@ -341,15 +339,15 @@ extension LibraryModel {
     }
     func beginCloudInspection() async {
         guard allowsCloud,!syncBusy else {return};syncBusy=true;defer{syncBusy=false}
-        let start=accountEpoch.read()
+        var token=accountEpoch.read()
         do {
             let configuration:CloudKitConfiguration
-            do {configuration=try configuredCloud()} catch {syncMessage=String(localized:"iCloud is not available in this version. Your notebook stays on this device.");return}
+            do {configuration=try launchSync.configuration()} catch {syncMessage=String(localized:"iCloud is not available in this version. Your notebook stays on this device.");return}
             guard let recoveryService else {throw NotebookError.notFound}
-            accountEpoch.invalidate();let token=accountEpoch.read()
+            accountEpoch.invalidate();token=accountEpoch.read()
             if let old=syncService {syncService=nil;try await old.disable();try check(token)}
             syncStatus = .inspecting
-            let fingerprint=try await CloudKitAccountDiscovery().discover(configuration:configuration);try check(token)
+            let fingerprint=try await launchSync.discover(configuration);try check(token)
             try await prepareLocalForInspection(token:token)
             let candidate=try await recoveryService.createCloudInspectionCandidate(configuration:configuration,fingerprint:fingerprint);try check(token)
             let scope=try await candidate.store.syncScope(),native=CloudKitSyncService(store:candidate.store,scope:scope)
@@ -359,7 +357,7 @@ extension LibraryModel {
             inspectionToken=try await candidate.store.syncGraphToken();inspectionNotes=try await candidate.store.listNotes().count
             try check(token);syncStatus = .choice;syncMessage=nil
             try await refreshSyncDiagnostics()
-        } catch {if await stoppedByDisable(since:start) {return};await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:token) {return};if await stoppedByAccountChange(since:token) {return};await syncFailed(error)}
     }
     /// Local selection commit, shared by production and deterministic integration tests; never sends.
     func activateCloudChoice(merge:Bool,personalContentConsent:Bool) async throws -> (store:NotebookStore,scope:SyncScope) {
@@ -407,7 +405,7 @@ extension LibraryModel {
             try await refreshAfterSync(store:selected.store,scope:selected.scope)
         } catch {
             if await stoppedByDisable(since:token) {return}
-            if token != accountEpoch.read() {await accountChanged()};await syncFailed(error)
+            if await stoppedByAccountChange(since:token) {return};await syncFailed(error)
         }
     }
     func disableCloud() async {
@@ -430,10 +428,10 @@ extension LibraryModel {
     }
     func resumeInspection(_ id:UUID) async {
         guard allowsCloud,!syncBusy,let recoveryService else {return};syncBusy=true;defer{syncBusy=false}
-        let start=accountEpoch.read()
+        var token=accountEpoch.read()
         do {
             let configuration=try configuredCloud()
-            accountEpoch.invalidate();let token=accountEpoch.read()
+            accountEpoch.invalidate();token=accountEpoch.read()
             let old=syncService;syncService=nil;try await old?.disable();try check(token)
             let fingerprint=try await CloudKitAccountDiscovery().discover(configuration:configuration);try check(token)
             try await prepareLocalForInspection(token:token)
@@ -441,14 +439,14 @@ extension LibraryModel {
             guard scope.accountFingerprint==fingerprint,scope.container==configuration.container,scope.environment==configuration.environment,scope.receiveOnly==true else {throw NotebookError.revisionConflict}
             inspection=candidate;inspectionScope=scope;inspectionToken=nil
             try await runCloudRequest(token:token)
-        } catch {if await stoppedByDisable(since:start) {return};await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:token) {return};if await stoppedByAccountChange(since:token) {return};await syncFailed(error)}
     }
     func retryCloud() async {
         guard !syncBusy else {return};syncBusy=true;defer{syncBusy=false}
         let token=accountEpoch.read()
         do {try await runCloudRequest(token:token)} catch {
             if token != accountEpoch.read(),accountEpoch.read()==disabledEpoch {return}
-            if token != accountEpoch.read() {await accountChanged()};await syncFailed(error)
+            if await stoppedByAccountChange(since:token) {return};await syncFailed(error)
         }
     }
     private func runCloudRequest(token:UUID) async throws {
@@ -525,22 +523,27 @@ extension LibraryModel {
         guard !syncBusy,inspection==nil,let store else {return}
         guard syncScope?.enabled == true else {syncMessage=String(localized:"Transfer is off. Resume it to decide.");return}
         syncBusy=true;defer{syncBusy=false}
+        let epoch=accountEpoch.read()
         do {
             let scope=try await store.syncScope()
             if let page {_ = try await store.resolvePageConflict(id:page,choice:choice,expectedToken:token,scope:scope)}
             else if let transaction {_ = try await store.resolveWireConflict(transactionID:transaction,choice:choice,expectedToken:token,scope:scope)}
             try await refreshAfterSync(store:store,scope:scope)
-        } catch {await syncFailed(error);try? await refreshSyncDiagnostics()}
+        } catch {
+            if await stoppedByDisable(since:epoch) {return};if await stoppedByAccountChange(since:epoch) {return}
+            await syncFailed(error);try? await refreshSyncDiagnostics()
+        }
     }
     func retireUndoAndRetry() async {
         guard let store,!syncBusy else {return}
+        let token=accountEpoch.read()
         do {
             let matching=editors.compactMap(\.value).filter{$0.store.identity==store.identity}
             guard matching.allSatisfy({$0.leasedPageIDs.isEmpty && !$0.busy && !$0.strokeActive && $0.pendingAssetWrites.isEmpty}) else {throw TransferError.unsavedWindows}
             for editor in matching {try editor.retireUndoHistoryAfterConsent()}
             let scope=try await store.syncScope()
             _ = try await store.reconcileWire(scope:scope);try await refreshAfterSync(store:store,scope:scope)
-        } catch {await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:token) {return};if await stoppedByAccountChange(since:token) {return};await syncFailed(error)}
     }
     func retryIssue(_ id:String) async {
         guard inspection != nil || syncScope?.enabled == true else {return}
@@ -572,13 +575,23 @@ extension LibraryModel {
             let epoch=accountEpoch
             try await recoveryService.activateOwnedLibrary(rootID:id,expectedScope:scope,publication:{action in try epoch.withCurrent(token,action)})
             try await publish(candidate.store,token:token);try await refreshSyncDiagnostics();await loadRetainedRoots()
-        } catch {if await stoppedByDisable(since:token) {return};await syncFailed(error)}
+        } catch {if await stoppedByDisable(since:token) {return};if await stoppedByAccountChange(since:token) {return};await syncFailed(error)}
     }
     /// Disable already set the state; only a library switch it interrupted still needs the pointer and the model to agree.
     private func stoppedByDisable(since token:UUID) async -> Bool {
         guard token != accountEpoch.read(),accountEpoch.read()==disabledEpoch else {return false}
         do {if try await recoverInterruptedSelection() {syncMessage=String(localized:"The selected library was reopened after an interrupted switch. Both libraries were kept; transfer remains stopped.")}}
         catch {syncStatus = .integrity;syncMessage=error.localizedDescription}
+        return true
+    }
+    /// Recover first: a reopened library starts as off and would hide the block.
+    private func stoppedByAccountChange(since token:UUID) async -> Bool {
+        guard token != accountEpoch.read() else {return false}
+        var uncertain:Error?
+        do {_ = try await recoverInterruptedSelection()} catch {uncertain=error}
+        await accountChanged()
+        guard syncStatus == .accountBlocked else {return false}
+        if let uncertain {syncMessage=uncertain.localizedDescription}
         return true
     }
     private func syncFailed(_ failure:Error) async {

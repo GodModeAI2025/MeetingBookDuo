@@ -300,19 +300,21 @@ actor NotebookStore {
     }
     func openNote(id: UUID) async throws -> NoteSnapshot { try loadNote(id) }
     /// `leading` goes in front when the book holds an even number of pages, so the first of `contents` lands on a left leaf.
-    func createNote(title: String, contents: [PageContent], leading: PageContent? = nil, now: Date = Date()) async throws -> NoteSnapshot {
+    /// `bookmarks` marks the pages of `contents` in their order.
+    func createNote(title: String, contents: [PageContent], leading: PageContent? = nil, bookmarks: [Bool] = [], createdAt: Date? = nil, now: Date = Date()) async throws -> NoteSnapshot {
         let publication=protection.retain(blocksCollection:true);defer{withExtendedLifetime(publication){}}
         guard title.utf8.count <= 10000, !contents.isEmpty, contents.count+(leading == nil ? 0 : 1) <= 5000 else { throw NotebookError.invalidModel }
         _ = try await validateAssets(contents+[leading].compactMap {$0})
         return try transaction {
             guard (library.notes.map(\.orderKey).max() ?? -1) < Int64.max-1 else { throw NotebookError.invalidModel }
             // Counted inside the transaction, since pages may come or go while the assets above are awaited.
-            var contents=contents;if let leading,LibraryRules.orderedNotes(library.notes).flatMap(\.pageIDs).count%2 == 0 {contents.insert(leading,at:0)}
+            var contents=contents,marks=bookmarks;if let leading,LibraryRules.orderedNotes(library.notes).flatMap(\.pageIDs).count%2 == 0 {contents.insert(leading,at:0);marks.insert(false,at:0)}
             let id=UUID()
-            let pages=contents.enumerated().map { PageSnapshot(noteID:id,orderKey:Int64($0.offset),content:$0.element) }
-            let note=Note(id:id,title:title,orderKey:(library.notes.map(\.orderKey).max() ?? -1)+1,pageIDs:pages.map(\.id),createdAt:now,modifiedAt:now)
+            let pages=contents.enumerated().map { PageSnapshot(noteID:id,orderKey:Int64($0.offset),bookmark:marks.indices.contains($0.offset) && marks[$0.offset],content:$0.element) }
+            let note=Note(id:id,title:title,orderKey:(library.notes.map(\.orderKey).max() ?? -1)+1,pageIDs:pages.map(\.id),createdAt:createdAt ?? now,modifiedAt:now)
             library.version=4;library.notes.append(note)
             for page in pages { _ = try persist(page,parents:[],reason:.edit) }
+            if pages.contains(where:\.bookmark) {library.bookmarkOrder=liveBookmarkOrder()+pages.filter(\.bookmark).map(\.id)}
             return try loadNote(id)
         }
     }
@@ -381,7 +383,7 @@ actor NotebookStore {
                     guard !library.notes[index].pageIDs.contains(id),edit.expectedRevisionIDs[id] != nil else { throw NotebookError.invalidModel }
                     let page=try loadPage(id);guard page.noteID == edit.noteID else { throw NotebookError.invalidModel }
                     let date=try get("deleted-page-"+id.uuidString,as:Date.self)
-                    guard Date().timeIntervalSince(date) <= 30*86400 else { throw NotebookError.expiredTrash }
+                    guard restorable(removedAt:date) else { throw NotebookError.expiredTrash }
                     let position=try insertionPosition(anchor,in:library.notes[index].pageIDs)
                     library.notes[index].pageIDs.insert(id,at:position);try removeRecord("deleted-page-"+id.uuidString)
                 case .move(_,let anchor):
@@ -445,9 +447,7 @@ actor NotebookStore {
     }
     func restoreDeletedPage(id: UUID, now: Date = Date()) async throws -> PageSnapshot {
         try transaction {
-            guard let tombstone=try record("deleted-page-"+id.uuidString) else { throw NotebookError.notFound }
-            let deletedAt=try decoder.decode(Date.self,from:tombstone)
-            guard Date().timeIntervalSince(deletedAt) <= 30*86400 else { throw NotebookError.expiredTrash }
+            guard restorable(removedAt:try get("deleted-page-"+id.uuidString,as:Date.self)) else { throw NotebookError.expiredTrash }
             let page=try loadPage(id)
             guard let i=library.notes.firstIndex(where: { $0.id == page.noteID && $0.deletedAt == nil }),!library.notes[i].pageIDs.contains(id) else { throw NotebookError.invalidModel }
             library.notes[i].pageIDs.insert(id,at:min(Int(page.orderKey),library.notes[i].pageIDs.count))
@@ -455,7 +455,7 @@ actor NotebookStore {
         }
     }
     func setBookmark(pageID: UUID, value: Bool) async throws {
-        try transaction { var page=try get(pageID.uuidString,as:PageSnapshot.self);page.bookmark=value;try put(page,key:pageID.uuidString,kind:"page");var order=library.bookmarkOrder ?? [];order.removeAll{$0==pageID};if value {order.append(pageID)};library.bookmarkOrder=order }
+        try transaction { var page=try get(pageID.uuidString,as:PageSnapshot.self);page.bookmark=value;try put(page,key:pageID.uuidString,kind:"page");var order=liveBookmarkOrder();order.removeAll{$0==pageID};if value {order.append(pageID)};library.bookmarkOrder=order }
     }
     func bookmarkedPageIDs() async throws -> [UUID] { try bookmarkedIDs() }
     func bookmarkedIDs() throws -> [UUID] {
@@ -469,8 +469,24 @@ actor NotebookStore {
     func trash(noteID: UUID, now: Date = Date()) async throws {
         try transaction { guard let i=library.notes.firstIndex(where: { $0.id == noteID }) else { throw NotebookError.notFound }; if library.notes[i].deletedAt == nil { library.notes[i].deletedAt=now;try markNoteModified(noteID,at:now) } }
     }
-    func restore(noteID: UUID, now: Date = Date()) async throws {
-        try transaction { guard let i=library.notes.firstIndex(where: { $0.id == noteID }) else { throw NotebookError.notFound };if let date=library.notes[i].deletedAt, Date().timeIntervalSince(date) > 30*86400 { throw NotebookError.expiredTrash };if library.notes[i].deletedAt != nil {library.notes[i].deletedAt=nil;try markNoteModified(noteID,at:now)} }
+    /// Store versions 1.0 to 1.4 may have cleaned away what was removed more than 30 days ago, and they refuse every later change that names it.
+    /// In a library tied to an account such a page therefore stays removed, and such a note comes back as a copy with new ids; the trashed note stays as it is. True for a copy.
+    func restorable(removedAt date: Date,now: Date = Date()) -> Bool { library.ownership?.accountFingerprint == nil || now.timeIntervalSince(date) <= 30*86400 }
+    @discardableResult func restore(noteID: UUID, now: Date = Date()) async throws -> Bool {
+        try ensureCacheEpoch()
+        if let note=library.notes.first(where: { $0.id == noteID }),let deleted=note.deletedAt,!restorable(removedAt:deleted,now:now) {
+            let pages=try note.pageIDs.map(loadPage)
+            _ = try await createNote(title:note.title,contents:pages.map(\.content),bookmarks:pages.map(\.bookmark),createdAt:note.createdAt,now:now);return true
+        }
+        try transaction { guard let i=library.notes.firstIndex(where: { $0.id == noteID }) else { throw NotebookError.notFound };if library.notes[i].deletedAt != nil {library.notes[i].deletedAt=nil;try markNoteModified(noteID,at:now)} }
+        return false
+    }
+    /// The bookmark order without pages outside the book. It travels whole, and a device that cleaned a trashed page away refuses an order that still names it.
+    func liveBookmarkOrder(_ order: [UUID]? = nil) -> [UUID] {
+        // A receiver may have cleaned up a note trashed more than 30 days ago and refuses an order naming its pages; a newer one stays in the order.
+        let cutoff=Date().addingTimeInterval(-30*86400)
+        let live=Set(library.notes.filter { $0.deletedAt.map { $0 > cutoff } ?? true }.flatMap(\.pageIDs))
+        return (order ?? library.bookmarkOrder ?? []).filter(live.contains)
     }
     // An order change raises no timestamp: the note's text has not changed.
     func moveNote(id: UUID,onto target: UUID) async throws {
@@ -623,11 +639,11 @@ actor NotebookStore {
         for item in newestFirst.dropFirst(20) where days.insert(calendar.startOfDay(for:date(item))).inserted { selected.append(item) }
         return selected
     }
-    func checkpoints(pageID: UUID, now: Date = Date()) async throws -> [PageRevision] {
+    func checkpoints(pageID: UUID) async throws -> [PageRevision] {
         let head=try loadPage(pageID)
         let history=try records("revision").map { try decoder.decode(PageRevision.self,from:$0) }
             .filter { $0.pageID == pageID }.sorted { $0.sequence > $1.sequence }
-        var selected=Self.reachable(history.filter { $0.id != head.currentRevisionID && now.timeIntervalSince($0.createdAt) <= 30*86400 }) {$0.createdAt}
+        var selected=Self.reachable(history.filter { $0.id != head.currentRevisionID }) {$0.createdAt}
         let headers=history.map(RevisionHeader.init)+(try records("revisionHeader").map{try decoder.decode(RevisionHeader.self,from:$0)}).filter{$0.pageID==pageID}
         for parent in RevisionHeader.protectedRecoveryParents(headers).sorted(by:{$0.uuidString<$1.uuidString}) {
             if !selected.contains(where:{$0.id==parent}),let protected=history.first(where:{$0.id==parent}) {selected.append(protected)}
@@ -1249,8 +1265,6 @@ extension NotebookStore {
         try ensureCacheEpoch()
         var result:[SearchHit]=[]
         for note in LibraryRules.orderedNotes(library.notes,includeDeleted:true) where (scope=="trash") == (note.deletedAt != nil) {
-            // Past its 30 days a note cannot be restored any more; listing it would only offer a restore that always fails.
-            if let deleted=note.deletedAt,Date().timeIntervalSince(deleted) > 30*86400 {continue}
             var titleOnly=false
             for id in note.pageIDs {
                 try Task.checkCancellation()

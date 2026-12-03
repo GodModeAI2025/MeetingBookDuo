@@ -70,10 +70,11 @@ struct PageClipboard: Codable {
         } else {
             // The import takes one still picture; a GIF of several frames, a WebP or any other kind it refuses comes in through UIImage as PNG.
             let raw=board.types.compactMap { UTType($0) }.first { $0.conforms(to:.image) }.flatMap { board.data(forPasteboardType:$0.identifier) }
-            // shortcut: the two readers behind the first decode and encode on the main actor, a second or two for a very large picture; move them off it if that shows.
-            for candidate in [{ raw },{ raw.flatMap { UIImage(data:$0)?.pngData() } },{ board.image?.pngData() }] as [() -> Data?] {
-                guard let data=candidate() else { continue }
-                do { try await session.importImage(data);return } catch NotebookError.invalidAsset {}
+            // The two readers behind the first decode and encode off the main actor. The page is the one Paste was asked for, whatever is turned to meanwhile.
+            let token=session.beginAssetWrite(pageID:session.activePageID);defer { session.endAssetWrite(token) }
+            for candidate in [{ raw },{ await Task.detached { raw.flatMap { UIImage(data:$0)?.pngData() } }.value },{ let image=board.image;return await Task.detached { image?.pngData() }.value }] as [@MainActor () async -> Data?] {
+                guard let data=await candidate() else { continue }
+                do { try await session.importImage(data,completingAssetToken:token);return } catch NotebookError.invalidAsset {}
             }
             // The types promised a picture, so what is left here is one that gave no data or that no reader took.
             throw NothingToPaste(unreadable:true)
